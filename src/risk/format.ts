@@ -1,0 +1,118 @@
+import type { Evidence, Evidenced } from "../evidence/evidence.js";
+import type { RiskReport, RiskPoint } from "./engine.js";
+
+function display(value: unknown, limit = 80): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? "undefined";
+  return text.length > limit ? `${text.slice(0, limit - 3)}...` : text;
+}
+
+function evidenceRefs(items: Evidence[]): string {
+  const unique = new Map<string, Evidence>();
+  for (const item of items) {
+    unique.set(`${item.endpoint}|${item.fetchedAt}|${item.jsonPointer}`, item);
+  }
+  return [...unique.values()]
+    .map((item) =>
+      `${item.endpoint}${JSON.stringify(item.paramsWithoutKey)}@${item.fetchedAt}` +
+        ` ${item.jsonPointer || "/"}=${display(item.rawValue, 48)}`,
+    )
+    .join(" ; ");
+}
+
+function dataPoint(point: RiskPoint | null): string {
+  if (!point) return "unavailable";
+  return `${point.ts.value}=${point.value.value}`;
+}
+
+function nullableMetric<T>(metric: Evidenced<T> | null, unit = ""): string {
+  return metric === null ? "unavailable" : `${metric.value}${unit}`;
+}
+
+function factorLine(
+  name: string,
+  metric: string,
+  first: RiskPoint | null,
+  last: RiskPoint | null,
+  computed: Array<[string, Evidenced<number> | null, string]>,
+  threshold: Array<[string, Evidenced<number>]>,
+): string {
+  const points = [first, last].filter((point): point is RiskPoint => point !== null);
+  const evidence = points.flatMap((point) => [
+    ...point.ts.evidence,
+    ...point.value.evidence,
+  ]);
+  evidence.push(...threshold.flatMap(([, value]) => value.evidence));
+  const compactEvidence = [...new Map(
+    evidence.map((item) => [
+      `${item.endpoint}|${item.fetchedAt}|${item.jsonPointer}`,
+      item,
+    ]),
+  ).values()];
+  const endpoint = points[0]?.value.evidence[0]?.endpoint ?? "unavailable";
+  const valueText = computed
+    .map(([label, value, unit]) => `${label}=${nullableMetric(value, unit)}`)
+    .join(", ");
+  const thresholdText = threshold.map(([label, value]) => `${label}=${value.value}`).join(", ");
+  return [
+    `${name} | metric=${metric} | first=${dataPoint(first)} | last=${dataPoint(last)}`,
+    `  computed=[${valueText}] | threshold=[${thresholdText}] | endpoint=${endpoint}`,
+    `  evidence=${evidenceRefs(compactEvidence) || "unavailable"}`,
+  ].join("\n");
+}
+
+export function renderCompactReport(
+  report: RiskReport,
+  attribution = "Data provided by CoinGecko / GeckoTerminal.",
+): string {
+  const lines = [
+    "ExitGuard risk report",
+    `Token: ${report.tokenAddress}`,
+    `Verdict: ${report.verdict}`,
+    `Evaluated: ${report.evaluatedAt}`,
+    `Coverage: holder ${report.coverage.factors.holderTrend.hours.value.toFixed(1)}h / ${report.coverage.factors.holderTrend.minimumHours.value}h minimum; concentration ${report.coverage.factors.concentrationDrift.hours.value.toFixed(1)}h / ${report.coverage.factors.concentrationDrift.minimumHours.value}h minimum; liquidity ${report.coverage.factors.liquidityDecay.hours.value.toFixed(1)}h / ${report.coverage.factors.liquidityDecay.minimumHours.value}h minimum.`,
+    ...report.coverage.reasons.map((reason) => `Missing: ${reason}`),
+    factorLine(
+      "Holder trend",
+      "holder count",
+      report.holderTrend.firstPoint,
+      report.holderTrend.lastPoint,
+      [
+        ["slope/hour", report.holderTrend.slopePerHour, ""],
+        ["24h change", report.holderTrend.change24hPct, "%"],
+        ["72h change", report.holderTrend.change72hPct, "%"],
+      ],
+      [
+        ["24h decline", report.holderTrend.threshold24hPct],
+        ["72h decline", report.holderTrend.threshold72hPct],
+      ],
+    ),
+    factorLine(
+      "Concentration drift",
+      "top10Pct",
+      report.concentrationDrift.firstPoint,
+      report.concentrationDrift.lastPoint,
+      [["top10 change", report.concentrationDrift.changeTop10PctPoints, " pp"]],
+      [["increase", report.concentrationDrift.thresholdPctPoints]],
+    ),
+    factorLine(
+      "Liquidity decay",
+      "pool reserveUsd",
+      report.liquidityDecay.firstPoint,
+      report.liquidityDecay.lastPoint,
+      [["reserve change", report.liquidityDecay.changeReservePct, "%"]],
+      [["decay", report.liquidityDecay.thresholdPct]],
+    ),
+    attribution,
+  ];
+  return lines.join("\n");
+}
+
+export function renderCheckOutput(
+  report: RiskReport,
+  requestsUsed: Evidenced<number>,
+): string {
+  return [
+    renderCompactReport(report),
+    `Requests used: ${requestsUsed.value} | ${evidenceRefs(requestsUsed.evidence)}`,
+  ].join("\n");
+}

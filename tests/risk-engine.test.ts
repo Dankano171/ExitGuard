@@ -9,6 +9,7 @@ import type {
 import { normalizeHoldersChart } from "../src/data/normalizers.js";
 import { evidenced, type EvidenceContext, type Evidenced } from "../src/evidence/evidence.js";
 import { evaluateRisk, type RiskReport } from "../src/risk/engine.js";
+import { renderCheckOutput } from "../src/risk/format.js";
 import { parseRiskPolicy, type RiskPolicy } from "../src/risk/policy.js";
 
 const policy = parseRiskPolicy(
@@ -201,6 +202,9 @@ describe("deterministic risk engine", () => {
     expect(report.verdict).toBe("INSUFFICIENT_DATA");
     expect(report.coverage.sufficient).toBe(false);
     expect(report.coverage.reasons.length).toBeGreaterThan(0);
+    expect(report.coverage.factors.holderTrend.sufficient).toBe(false);
+    expect(report.coverage.factors.concentrationDrift.sufficient).toBe(false);
+    expect(report.coverage.factors.liquidityDecay.sufficient).toBe(false);
     expectMeasuredNumbersHaveEvidence(report);
   });
 
@@ -215,6 +219,23 @@ describe("deterministic risk engine", () => {
     expect(report.verdict).toBe("INSUFFICIENT_DATA");
     expectMeasuredNumbersHaveEvidence(report);
     expect(report.coverage.pointSnapshotCount.evidence[0]?.rawValue).toEqual([]);
+  });
+
+  it("keeps the default single-token CLI report under 40 lines", () => {
+    const report = makeReport();
+    const requestEvidence = evidenced(
+      5,
+      source("/requests", new Date(baseTime).toISOString()),
+      5,
+      "/requestsMade",
+    );
+    const output = renderCheckOutput(report, requestEvidence);
+
+    expect(output.split("\n").length).toBeGreaterThan(0);
+    expect(output.split("\n").length).toBeLessThan(40);
+    expect(output).toContain("Holder trend");
+    expect(output).toContain("first=");
+    expect(output).toContain("threshold=");
   });
 
   it("rejects policy configurations whose breach weights do not total 100", () => {

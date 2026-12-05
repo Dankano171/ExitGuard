@@ -22,6 +22,11 @@ export interface RiskReport {
   coverage: {
     sufficient: boolean;
     reasons: string[];
+    factors: {
+      holderTrend: FactorCoverage;
+      concentrationDrift: FactorCoverage;
+      liquidityDecay: FactorCoverage;
+    };
     holderHistoryHours: Evidenced<number>;
     pointHistoryHours: Evidenced<number>;
     pointSnapshotCount: Evidenced<number>;
@@ -32,6 +37,8 @@ export interface RiskReport {
     minimumPointSnapshots: Evidenced<number>;
   };
   holderTrend: {
+    firstPoint: RiskPoint | null;
+    lastPoint: RiskPoint | null;
     slopePerHour: Evidenced<number> | null;
     change24hPct: Evidenced<number> | null;
     change72hPct: Evidenced<number> | null;
@@ -41,12 +48,16 @@ export interface RiskReport {
     breached: boolean;
   };
   concentrationDrift: {
+    firstPoint: RiskPoint | null;
+    lastPoint: RiskPoint | null;
     changeTop10PctPoints: Evidenced<number> | null;
     thresholdPctPoints: Evidenced<number>;
     weight: Evidenced<number>;
     breached: boolean;
   };
   liquidityDecay: {
+    firstPoint: RiskPoint | null;
+    lastPoint: RiskPoint | null;
     changeReservePct: Evidenced<number> | null;
     thresholdPct: Evidenced<number>;
     weight: Evidenced<number>;
@@ -68,6 +79,17 @@ interface TimedValue {
   time: number;
   value: number;
   evidence: Evidence[];
+}
+
+export interface RiskPoint {
+  ts: Evidenced<string>;
+  value: Evidenced<number>;
+}
+
+export interface FactorCoverage {
+  hours: Evidenced<number>;
+  minimumHours: Evidenced<number>;
+  sufficient: boolean;
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -224,6 +246,9 @@ export function evaluateRisk(
     ? ((latestLiquidity?.time ?? 0) - (firstLiquidity?.time ?? 0)) / HOUR_MS
     : 0;
   const pointSpanHours = Math.min(concentrationSpanHours, liquiditySpanHours);
+  const holderHistoryHours = Math.max(0, holderSpanHours);
+  const concentrationHistoryHours = Math.max(0, concentrationSpanHours);
+  const liquidityHistoryHours = Math.max(0, liquiditySpanHours);
 
   const coverageEvidence = dedupeEvidence([
     ...(firstHolder?.evidence ?? []),
@@ -286,6 +311,35 @@ export function evaluateRisk(
   const coverage = {
     sufficient: false,
     reasons: [] as string[],
+    factors: {
+      holderTrend: {
+        hours: measured(holderHistoryHours, coverageEvidence),
+        minimumHours: policySource.minimumHolderHistoryHours,
+        sufficient: holders.length >= 2 &&
+          holderHistoryHours >= policy.minimumHolderHistoryHours &&
+          Boolean(asOf24 && change24h !== undefined && asOf72 && change72h !== undefined),
+      },
+      concentrationDrift: {
+        hours: measured(concentrationHistoryHours, coverageEvidence),
+        minimumHours: policyMetric(
+          policy.minimumPointHistoryHours,
+          "/minimumPointHistoryHours",
+          evaluatedAt,
+        ),
+        sufficient: concentrations.length >= policy.minimumPointSnapshots &&
+          concentrationHistoryHours >= policy.minimumPointHistoryHours,
+      },
+      liquidityDecay: {
+        hours: measured(liquidityHistoryHours, coverageEvidence),
+        minimumHours: policyMetric(
+          policy.minimumPointHistoryHours,
+          "/minimumPointHistoryHours",
+          evaluatedAt,
+        ),
+        sufficient: liquidities.length >= policy.minimumPointSnapshots &&
+          liquidityHistoryHours >= policy.minimumPointHistoryHours,
+      },
+    },
     holderHistoryHours: measured(holderSpanHours, coverageEvidence),
     pointHistoryHours: measured(pointSpanHours, coverageEvidence),
     pointSnapshotCount: measured(
@@ -333,7 +387,16 @@ export function evaluateRisk(
     ...(latestLiquidity?.evidence ?? []),
   ]);
 
+  const toRiskPoint = (point: TimedValue | undefined): RiskPoint | null => point
+    ? {
+      ts: measured(new Date(point.time).toISOString(), point.evidence),
+      value: measured(point.value, point.evidence),
+    }
+    : null;
+
   const holderTrend = {
+    firstPoint: toRiskPoint(holderWindow[0]),
+    lastPoint: toRiskPoint(latestHolder),
     slopePerHour: slope === undefined ? null : measured(slope, holderEvidence),
     change24hPct: change24h === undefined ? null : measured(change24h, holderEvidence),
     change72hPct: change72h === undefined ? null : measured(change72h, holderEvidence),
@@ -353,6 +416,8 @@ export function evaluateRisk(
       (change72h !== undefined && change72h <= policy.thresholds.holderDecline72hPct),
   };
   const concentrationDrift = {
+    firstPoint: toRiskPoint(oldestConcentration),
+    lastPoint: toRiskPoint(latestConcentration),
     changeTop10PctPoints: concentrationChange === undefined
       ? null
       : measured(concentrationChange, concentrationEvidence),
@@ -370,6 +435,8 @@ export function evaluateRisk(
       concentrationChange >= policy.thresholds.concentrationIncreasePctPoints,
   };
   const liquidityDecay = {
+    firstPoint: toRiskPoint(oldestLiquidity),
+    lastPoint: toRiskPoint(latestLiquidity),
     changeReservePct: liquidityChange === undefined
       ? null
       : measured(liquidityChange, liquidityEvidence),
@@ -425,6 +492,9 @@ export function evaluateRisk(
     ...coverage.minimumHolderHistoryHours.evidence,
     ...coverage.minimumPointHistoryHours.evidence,
     ...coverage.minimumPointSnapshots.evidence,
+    ...coverage.factors.holderTrend.minimumHours.evidence,
+    ...coverage.factors.concentrationDrift.minimumHours.evidence,
+    ...coverage.factors.liquidityDecay.minimumHours.evidence,
     ...(input.priceSnapshot?.priceUsd.evidence ?? []),
   ]);
 

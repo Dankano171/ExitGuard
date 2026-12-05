@@ -10,8 +10,8 @@ import {
   normalizeTopHolders,
 } from "../src/data/normalizers.js";
 import type { StoredTokenSnapshot } from "../src/data/types.js";
-import { renderEvidenceTrace } from "../src/evidence/evidence.js";
 import { evaluateRisk } from "../src/risk/engine.js";
+import { renderCheckOutput } from "../src/risk/format.js";
 import { parseRiskPolicy } from "../src/risk/policy.js";
 import { SnapshotStore, validateSolanaAddress } from "../src/store/snapshot-store.js";
 
@@ -146,12 +146,12 @@ async function main(): Promise<void> {
     report,
     requestsUsed: { value: client.requestsMade, evidence: [requestCountEvidence] },
   };
-  console.log(JSON.stringify(output, null, 2));
-  console.log("Evidence trace:");
-  console.log(renderEvidenceTrace(report.evidence));
-  console.log(
-    `Request count trace: ${renderEvidenceTrace([requestCountEvidence])}`,
-  );
+  const jsonOutput = process.argv.includes("--json");
+  if (jsonOutput) {
+    console.log(JSON.stringify(output, null, 2));
+  } else {
+    console.log(renderCheckOutput(report, output.requestsUsed));
+  }
 }
 
 main().catch((error: unknown) => {

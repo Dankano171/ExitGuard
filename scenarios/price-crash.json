@@ -1,0 +1,15 @@
+{
+  "label": "SYNTHETIC",
+  "id": "price-crash",
+  "tokenAddress": "SYNTHETIC_PRICE_CRASH_TOKEN",
+  "history": [
+    { "ts": "2026-01-01T00:00:00.000Z", "holderCount": 80000, "top10Pct": 40, "reserveUsd": 2000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-02T00:00:00.000Z", "holderCount": 80010, "top10Pct": 40, "reserveUsd": 2000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-03T00:00:00.000Z", "holderCount": 80000, "top10Pct": 40, "reserveUsd": 2000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-04T00:00:00.000Z", "holderCount": 80020, "top10Pct": 40, "reserveUsd": 2000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-05T00:00:00.000Z", "holderCount": 80010, "top10Pct": 40.1, "reserveUsd": 1999000, "priceUsd": 0.50 },
+    { "ts": "2026-01-06T00:00:00.000Z", "holderCount": 80000, "top10Pct": 40, "reserveUsd": 2000000, "priceUsd": 0.10 },
+    { "ts": "2026-01-07T00:00:00.000Z", "holderCount": 80030, "top10Pct": 40.1, "reserveUsd": 2001000, "priceUsd": 0.05 },
+    { "ts": "2026-01-08T00:00:00.000Z", "holderCount": 80020, "top10Pct": 40, "reserveUsd": 2000000, "priceUsd": 0.01 }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "label": "SYNTHETIC",
+  "id": "slow-rug",
+  "tokenAddress": "SYNTHETIC_SLOW_RUG_TOKEN",
+  "history": [
+    { "ts": "2026-01-01T00:00:00.000Z", "holderCount": 100000, "top10Pct": 35, "reserveUsd": 1000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-02T00:00:00.000Z", "holderCount": 100000, "top10Pct": 35, "reserveUsd": 1000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-03T00:00:00.000Z", "holderCount": 100000, "top10Pct": 35, "reserveUsd": 1000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-04T00:00:00.000Z", "holderCount": 100000, "top10Pct": 35, "reserveUsd": 1000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-05T00:00:00.000Z", "holderCount": 97000, "top10Pct": 38, "reserveUsd": 900000, "priceUsd": 0.96 },
+    { "ts": "2026-01-06T00:00:00.000Z", "holderCount": 92000, "top10Pct": 39, "reserveUsd": 820000, "priceUsd": 0.91 },
+    { "ts": "2026-01-07T00:00:00.000Z", "holderCount": 78000, "top10Pct": 52, "reserveUsd": 580000, "priceUsd": 0.82 },
+    { "ts": "2026-01-08T00:00:00.000Z", "holderCount": 70000, "top10Pct": 59, "reserveUsd": 420000, "priceUsd": 0.75 }
+  ]
+}

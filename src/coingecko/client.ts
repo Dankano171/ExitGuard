@@ -8,6 +8,7 @@ export interface CoinGeckoConfig {
   retryBaseMs?: number;
   fetchImpl?: typeof fetch;
   logger?: Pick<Console, "info" | "warn" | "error">;
+  onRequest?: () => void | Promise<void>;
 }
 
 export interface CoinGeckoResult {
@@ -81,6 +82,7 @@ export class CoinGeckoClient {
         throw new Error("CoinGecko request limit reached");
       }
 
+      await this.config.onRequest?.();
       this.requestCount += 1;
       let response: Response;
       try {

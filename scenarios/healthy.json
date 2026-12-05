@@ -1,0 +1,15 @@
+{
+  "label": "SYNTHETIC",
+  "id": "healthy",
+  "tokenAddress": "SYNTHETIC_HEALTHY_TOKEN",
+  "history": [
+    { "ts": "2026-01-01T00:00:00.000Z", "holderCount": 100000, "top10Pct": 35, "reserveUsd": 1000000, "priceUsd": 1.0 },
+    { "ts": "2026-01-02T00:00:00.000Z", "holderCount": 100020, "top10Pct": 35.1, "reserveUsd": 1010000, "priceUsd": 1.01 },
+    { "ts": "2026-01-03T00:00:00.000Z", "holderCount": 100010, "top10Pct": 35.0, "reserveUsd": 1005000, "priceUsd": 0.99 },
+    { "ts": "2026-01-04T00:00:00.000Z", "holderCount": 100030, "top10Pct": 35.1, "reserveUsd": 1008000, "priceUsd": 1.02 },
+    { "ts": "2026-01-05T00:00:00.000Z", "holderCount": 100025, "top10Pct": 35.0, "reserveUsd": 1009000, "priceUsd": 1.0 },
+    { "ts": "2026-01-06T00:00:00.000Z", "holderCount": 100040, "top10Pct": 35.2, "reserveUsd": 1010000, "priceUsd": 1.03 },
+    { "ts": "2026-01-07T00:00:00.000Z", "holderCount": 100050, "top10Pct": 35.1, "reserveUsd": 1007000, "priceUsd": 1.01 },
+    { "ts": "2026-01-08T00:00:00.000Z", "holderCount": 100060, "top10Pct": 35.0, "reserveUsd": 1009000, "priceUsd": 1.02 }
+  ]
+}
