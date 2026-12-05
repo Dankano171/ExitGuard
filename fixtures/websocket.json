@@ -1,0 +1,11 @@
+{
+  "status": "UNVERIFIED",
+  "messages": [
+    {
+      "code": 3000,
+      "message": "Connection established",
+      "uuid": "ii2oLVojbuzKFwgdnmt1h"
+    }
+  ],
+  "error": "WebSocket server returned code 3000"
+}
