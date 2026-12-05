@@ -1,0 +1,226 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import type {
+  ConcentrationSnapshot,
+  HolderSnapshot,
+  LiquiditySnapshot,
+  PriceSnapshot,
+} from "../src/data/types.js";
+import { normalizeHoldersChart } from "../src/data/normalizers.js";
+import { evidenced, type EvidenceContext, type Evidenced } from "../src/evidence/evidence.js";
+import { evaluateRisk, type RiskReport } from "../src/risk/engine.js";
+import { parseRiskPolicy, type RiskPolicy } from "../src/risk/policy.js";
+
+const policy = parseRiskPolicy(
+  JSON.parse(readFileSync(new URL("../config/policy.json", import.meta.url), "utf8")) as unknown,
+);
+const tokenAddress = "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump";
+const baseTime = Date.parse("2026-12-05T00:00:00.000Z");
+
+function source(_pointer: string, fetchedAt = new Date(baseTime).toISOString()): EvidenceContext {
+  return {
+    endpoint: "synthetic:test",
+    paramsWithoutKey: {},
+    fetchedAt,
+  };
+}
+
+function numberValue(value: number, pointer: string, fetchedAt: string): Evidenced<number> {
+  return evidenced(value, source(pointer, fetchedAt), value, pointer);
+}
+
+function stringValue(value: string, pointer: string, fetchedAt: string): Evidenced<string> {
+  return evidenced(value, source(pointer, fetchedAt), value, pointer);
+}
+
+function syntheticInput(
+  options: {
+    holderCounts?: number[];
+    concentrationValues?: number[];
+    liquidityValues?: number[];
+    price?: number;
+  } = {},
+): {
+  holders: HolderSnapshot[];
+  concentrations: ConcentrationSnapshot[];
+  liquidities: LiquiditySnapshot[];
+  price: PriceSnapshot;
+} {
+  const holderCounts = options.holderCounts ?? [10_000, 9_950, 9_900, 9_850, 9_800];
+  const concentrationValues = options.concentrationValues ?? [40, 40, 40, 40, 40];
+  const liquidityValues = options.liquidityValues ?? [1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000];
+  const times = [-96, -72, -48, -24, 0].map((hours) => baseTime + hours * 3_600_000);
+  const holders = times.map((time, index) => {
+    const ts = new Date(time).toISOString();
+    const count = holderCounts[index]!;
+    return {
+      ts: stringValue(ts, `/chart/${index}/0`, ts),
+      holderCount: numberValue(count, `/chart/${index}/1`, ts),
+    };
+  });
+  const concentrations = times.map((time, index) => {
+    const ts = new Date(time).toISOString();
+    const value = concentrationValues[index]!;
+    return {
+      ts: stringValue(ts, `/holders/${index}/ts`, ts),
+      top10Pct: numberValue(value, `/holders/${index}/top10Pct`, ts),
+      top1Pct: numberValue(value / 2, `/holders/${index}/top1Pct`, ts),
+      excludedLabels: evidenced([], source(`/holders/${index}/excluded`, ts), [], `/holders/${index}/excluded`),
+    };
+  });
+  const liquidities = times.map((time, index) => {
+    const ts = new Date(time).toISOString();
+    const value = liquidityValues[index]!;
+    return {
+      ts: stringValue(ts, `/liquidity/${index}/ts`, ts),
+      poolAddress: stringValue("pool", `/liquidity/${index}/pool`, ts),
+      reserveUsd: numberValue(value, `/liquidity/${index}/reserveUsd`, ts),
+      baseLiqUsd: numberValue(value / 2, `/liquidity/${index}/base`, ts),
+      quoteLiqUsd: numberValue(value / 2, `/liquidity/${index}/quote`, ts),
+    };
+  });
+  const priceTime = new Date(baseTime).toISOString();
+  const price: PriceSnapshot = {
+    ts: stringValue(priceTime, "/price/ts", priceTime),
+    tokenAddress: stringValue(tokenAddress, "/price/token", priceTime),
+    priceUsd: numberValue(options.price ?? 1, "/price/value", priceTime),
+  };
+  return { holders, concentrations, liquidities, price };
+}
+
+function makeReport(
+  policyArg: RiskPolicy = policy,
+  options: Parameters<typeof syntheticInput>[0] = {},
+): RiskReport {
+  const series = syntheticInput(options);
+  return evaluateRisk({
+    tokenAddress,
+    holderSnapshots: series.holders,
+    concentrationSnapshots: series.concentrations,
+    liquiditySnapshots: series.liquidities,
+    priceSnapshot: series.price,
+  }, policyArg, new Date(baseTime).toISOString());
+}
+
+function expectMeasuredNumbersHaveEvidence(report: RiskReport): void {
+  expect(report.score.evidence.length).toBeGreaterThan(0);
+  for (const measured of [
+    report.coverage.holderHistoryHours,
+    report.coverage.pointHistoryHours,
+    report.coverage.pointSnapshotCount,
+    report.coverage.comparisonWindowHours,
+    report.coverage.maximumHolderAnchorGapHours,
+    report.coverage.minimumHolderHistoryHours,
+    report.coverage.minimumPointHistoryHours,
+    report.coverage.minimumPointSnapshots,
+    report.holderTrend.slopePerHour,
+    report.holderTrend.change24hPct,
+    report.holderTrend.change72hPct,
+    report.holderTrend.threshold24hPct,
+    report.holderTrend.threshold72hPct,
+    report.holderTrend.weight,
+    report.concentrationDrift.changeTop10PctPoints,
+    report.concentrationDrift.thresholdPctPoints,
+    report.concentrationDrift.weight,
+    report.liquidityDecay.changeReservePct,
+    report.liquidityDecay.thresholdPct,
+    report.liquidityDecay.weight,
+    report.priceUsd ?? null,
+  ]) {
+    if (measured !== null) {
+      expect(measured.evidence.length).toBeGreaterThan(0);
+      expect(measured.evidence[0]?.rawValue).toBeDefined();
+      expect(measured.evidence[0]?.jsonPointer).toBeDefined();
+    }
+  }
+  for (const evidence of report.evidence) {
+    expect(evidence.endpoint).toBeTruthy();
+    expect(evidence.paramsWithoutKey).toEqual(expect.any(Object));
+    expect(evidence.fetchedAt).toBeTruthy();
+    expect(evidence).toHaveProperty("rawValue");
+    expect(evidence.jsonPointer).toBeDefined();
+  }
+}
+
+describe("deterministic risk engine", () => {
+  it("normalizes fixture chart data and scores a healthy synthetic history SAFE", () => {
+    const fixture = JSON.parse(readFileSync(new URL("../fixtures/holders-chart.json", import.meta.url), "utf8")) as unknown;
+    const chart = normalizeHoldersChart(fixture, {
+      endpoint: "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+      paramsWithoutKey: { days: "7" },
+      fetchedAt: new Date(baseTime).toISOString(),
+    });
+    expect(chart.length).toBe(404);
+
+    const report = makeReport();
+    expect(report.verdict).toBe("SAFE");
+    expect(report.score.value).toBe(0);
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("returns WATCH when exactly one factor breaches", () => {
+    const report = makeReport(policy, {
+      concentrationValues: [40, 40, 40, 40, 47],
+    });
+    expect(report.verdict).toBe("WATCH");
+    expect(report.concentrationDrift.breached).toBe(true);
+    expect(report.holderTrend.breached).toBe(false);
+    expect(report.liquidityDecay.breached).toBe(false);
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it.each([
+    ["two factors", [10_000, 9_950, 9_900, 9_850, 8_000], [40, 40, 40, 40, 47], [1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000]],
+    ["three factors", [10_000, 9_950, 9_900, 9_850, 8_000], [40, 40, 40, 40, 47], [1_000_000, 1_000_000, 1_000_000, 1_000_000, 700_000]],
+  ])("returns EXIT when %s breach", (_label, holderCounts, concentrationValues, liquidityValues) => {
+    const report = makeReport(policy, {
+      holderCounts,
+      concentrationValues,
+      liquidityValues,
+    });
+    expect(report.verdict).toBe("EXIT");
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("does not trigger EXIT on a price crash alone", () => {
+    const report = makeReport(policy, { price: 0.000001 });
+    expect(report.verdict).toBe("SAFE");
+    expect(report.priceUsd?.value).toBe(0.000001);
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("rejects insufficient history before assigning a risk verdict", () => {
+    const series = syntheticInput();
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: series.holders.slice(-2),
+      concentrationSnapshots: series.concentrations.slice(-1),
+      liquiditySnapshots: series.liquidities.slice(-1),
+      priceSnapshot: series.price,
+    }, policy, new Date(baseTime).toISOString());
+    expect(report.verdict).toBe("INSUFFICIENT_DATA");
+    expect(report.coverage.sufficient).toBe(false);
+    expect(report.coverage.reasons.length).toBeGreaterThan(0);
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("attaches explicit evidence even when no history has been collected", () => {
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: [],
+      concentrationSnapshots: [],
+      liquiditySnapshots: [],
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(report.verdict).toBe("INSUFFICIENT_DATA");
+    expectMeasuredNumbersHaveEvidence(report);
+    expect(report.coverage.pointSnapshotCount.evidence[0]?.rawValue).toEqual([]);
+  });
+
+  it("rejects policy configurations whose breach weights do not total 100", () => {
+    expect(() => parseRiskPolicy({
+      ...policy,
+      weights: { holderTrend: 50, concentrationDrift: 30, liquidityDecay: 30 },
+    })).toThrow("weights must sum to 100");
+  });
+});

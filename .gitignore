@@ -3,3 +3,4 @@ node_modules/
 fixtures/raw-private/
 dist/
 coverage/
+.exitguard/

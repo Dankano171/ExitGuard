@@ -1,0 +1,24 @@
+{
+  "comparisonWindowHours": 72,
+  "minimumHolderHistoryHours": 72,
+  "minimumPointHistoryHours": 24,
+  "minimumPointSnapshots": 2,
+  "maximumHolderAnchorGapHours": 12,
+  "thresholds": {
+    "holderDecline24hPct": -10,
+    "holderDecline72hPct": -20,
+    "concentrationIncreasePctPoints": 5,
+    "liquidityDecayPct": -20
+  },
+  "weights": {
+    "holderTrend": 40,
+    "concentrationDrift": 30,
+    "liquidityDecay": 30
+  },
+  "excludedLabelTerms": [
+    "lp",
+    "pool",
+    "burn",
+    "exchange"
+  ]
+}
