@@ -1,9 +1,10 @@
 {
-  "exportedAt": "2026-12-06T08:07:07.464Z",
+  "status": "live-data",
+  "exportedAt": "2026-12-06T17:45:17.515Z",
   "tokens": [
     {
       "tokenAddress": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
-      "evaluatedAt": "2026-12-06T08:07:07.250Z",
+      "evaluatedAt": "2026-12-06T17:45:17.369Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 152.527035,
@@ -156,14 +157,14 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "24h decline threshold (%)",
               "value": -10
             },
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "72h decline threshold (%)",
               "value": -20
             },
@@ -249,7 +250,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "concentration threshold (percentage points)",
               "value": 5
             },
@@ -344,7 +345,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "liquidity threshold (%)",
               "value": -20
             },
@@ -408,7 +409,7 @@
     },
     {
       "tokenAddress": "Bn9oW3GVKQdgNJG5w5P53dbuZfUtAehwFAniZYry68T8",
-      "evaluatedAt": "2026-12-06T08:07:07.250Z",
+      "evaluatedAt": "2026-12-06T17:45:17.369Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 161.43535416666666,
@@ -561,14 +562,14 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "24h decline threshold (%)",
               "value": -10
             },
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "72h decline threshold (%)",
               "value": -20
             },
@@ -654,7 +655,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "concentration threshold (percentage points)",
               "value": 5
             },
@@ -749,7 +750,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "liquidity threshold (%)",
               "value": -20
             },
@@ -813,7 +814,7 @@
     },
     {
       "tokenAddress": "PgFtGGquvnv2zEkjG2N2QPvBTBrafuExGYEqahRpump",
-      "evaluatedAt": "2026-12-06T08:07:07.250Z",
+      "evaluatedAt": "2026-12-06T17:45:17.369Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 169.99205833333335,
@@ -967,14 +968,14 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "24h decline threshold (%)",
               "value": -10
             },
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "72h decline threshold (%)",
               "value": -20
             },
@@ -1042,7 +1043,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "concentration threshold (percentage points)",
               "value": 5
             },
@@ -1137,7 +1138,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "liquidity threshold (%)",
               "value": -20
             },
@@ -1201,7 +1202,7 @@
     },
     {
       "tokenAddress": "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
-      "evaluatedAt": "2026-12-06T08:07:07.250Z",
+      "evaluatedAt": "2026-12-06T17:45:17.369Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 150.95522666666668,
@@ -1354,14 +1355,14 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "24h decline threshold (%)",
               "value": -10
             },
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "72h decline threshold (%)",
               "value": -20
             },
@@ -1447,7 +1448,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "concentration threshold (percentage points)",
               "value": 5
             },
@@ -1542,7 +1543,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T08:07:07.250Z",
+              "timestamp": "2026-12-06T17:45:17.369Z",
               "metric": "liquidity threshold (%)",
               "value": -20
             },

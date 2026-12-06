@@ -74,6 +74,10 @@
       const time = new Date(summary.exportedAt);
       exportMeta.textContent = `Exported at ${time.toLocaleString()}. Live cards show a local snapshot, not streaming data.`;
     }
+    if (summary?.status === "no-live-data") {
+      liveTarget.innerHTML = `<p class="empty-state"><strong>No live data yet.</strong><br>${esc(summary.message ?? "No restored poll snapshot cache was found.")}</p>`;
+      return;
+    }
     if (!tokens.length) {
       liveTarget.innerHTML = '<p class="empty-state">No watched tokens were exported. Add mints to watchlist.txt and run <code>npm run export-web</code>.</p>';
       return;

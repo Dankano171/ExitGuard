@@ -11,3 +11,29 @@ describe("poll workflow execution separation", () => {
     expect(workflow).not.toContain("EXECUTE_LIVE");
   });
 });
+
+describe("Pages workflow separation", () => {
+  it("never configures live trading, wallet, Jupiter, or CoinGecko API secrets", async () => {
+    const workflow = await readFile(
+      new URL("../../.github/workflows/deploy-web.yml", import.meta.url),
+      "utf8",
+    );
+    for (const forbidden of [
+      "AGENT_WALLET",
+      "EXECUTE_LIVE",
+      "JUPITER",
+      "COINGECKO_API_KEY",
+    ]) {
+      expect(workflow).not.toContain(forbidden);
+    }
+  });
+
+  it("publishes only web assets and does not trigger pull requests", async () => {
+    const workflow = await readFile(
+      new URL("../../.github/workflows/deploy-web.yml", import.meta.url),
+      "utf8",
+    );
+    expect(workflow).toContain("path: web");
+    expect(workflow).not.toContain("pull_request");
+  });
+});

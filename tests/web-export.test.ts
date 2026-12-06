@@ -29,6 +29,34 @@ function assertNoSensitiveFieldNames(value: unknown): void {
 }
 
 describe("static web data export", () => {
+  it("exports an honest no-live-data state when the snapshot cache is empty", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-empty-"));
+    const scenarioDirectory = join(process.cwd(), "scenarios");
+    const snapshotRoot = join(directory, "snapshots");
+    const outputDirectory = join(directory, "web", "data");
+    await mkdir(outputDirectory, { recursive: true });
+    const watchlistPath = join(directory, "watchlist.txt");
+    await writeFile(watchlistPath, `${mint}\n`, "utf8");
+
+    await exportWebData({
+      watchlistPath,
+      snapshotRoot,
+      scenarioDirectory,
+      outputDirectory,
+      policy,
+      evaluatedAt: "2026-12-06T00:00:00.000Z",
+    });
+
+    const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
+      status: string;
+      message: string;
+      tokens: unknown[];
+    };
+    expect(summary.status).toBe("no-live-data");
+    expect(summary.tokens).toEqual([]);
+    expect(summary.message).toContain("No poll snapshot cache");
+  });
+
   it("exports only derived live and synthetic replay data", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-export-"));
     const scenarioDirectory = join(process.cwd(), "scenarios");
@@ -55,7 +83,7 @@ describe("static web data export", () => {
 
     expect(summary).toHaveProperty("tokens");
     expect(summary).toHaveProperty("exportedAt");
-    expect((summary as { tokens: unknown[] }).tokens).toHaveLength(1);
+    expect((summary as { tokens: unknown[] }).tokens).toEqual([]);
     expect(slowRug).toHaveProperty("label", "SYNTHETIC");
     expect(priceCrash).toHaveProperty("label", "SYNTHETIC");
     expect(bundledData).toContain("window.EXITGUARD_DATA");

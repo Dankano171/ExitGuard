@@ -71,6 +71,8 @@ npm run export-web
 
 The export contains computed risk metrics and compact evidence references only; it does not include raw API responses, stored snapshots, keys, wallet data, or reports. Refresh the export after polling to update live status. Replay data is always labelled `SYNTHETIC`.
 
+Live demo: **https://<user>.github.io/ExitGuard/** (replace `<user>` with the GitHub account or organization owner). The Pages workflow updates it after a successful `CoinGecko poll` run, on a manual workflow dispatch, or when files under `web/**` are pushed to `main`.
+
 ## Guarded exit (Phase 3)
 
 Get a wallet-free, read-only quote for approximately a USD amount of a mint into USDC:

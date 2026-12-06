@@ -147,6 +147,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   const snapshotStore = new SnapshotStore(options.snapshotRoot);
   const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
   const liveTokens = [];
+  let hasAnySnapshot = false;
 
   for (const tokenAddress of uniqueWatchlist) {
     validateSolanaAddress(tokenAddress);
@@ -155,6 +156,13 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       snapshotStore.readConcentration(tokenAddress),
       snapshotStore.readLiquidity(tokenAddress),
     ]);
+    if (
+      holderSnapshots.length > 0 ||
+      concentrationSnapshots.length > 0 ||
+      liquiditySnapshots.length > 0
+    ) {
+      hasAnySnapshot = true;
+    }
     const report = evaluateRisk({
       tokenAddress,
       holderSnapshots,
@@ -163,7 +171,18 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     }, options.policy, evaluatedAt);
     liveTokens.push(projectReport(report));
   }
-  const liveSummary = { exportedAt: new Date().toISOString(), tokens: liveTokens };
+  const liveSummary = hasAnySnapshot
+    ? {
+      status: "live-data",
+      exportedAt: new Date().toISOString(),
+      tokens: liveTokens,
+    }
+    : {
+      status: "no-live-data",
+      exportedAt: new Date().toISOString(),
+      tokens: [],
+      message: "No poll snapshot cache is available yet.",
+    };
 
   const replayData: Record<string, unknown> = {};
   for (const scenarioId of ["slow-rug", "price-crash"]) {
