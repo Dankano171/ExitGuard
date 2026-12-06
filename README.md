@@ -57,7 +57,7 @@ Discover qualifying Solana pool candidates:
 npm run candidates
 ```
 
-Candidate discovery filters pools to $200,000–$5,000,000 liquidity, over $50,000 24-hour volume, and more than 14 days old. It prints only candidates with complete symbol, mint, pool, and holder-count data. To keep the run below ten HTTP requests, the command checks no more than eight unique tokens after one filtered pool request. Candidate fields include compact CoinGecko / GeckoTerminal evidence.
+Candidate discovery filters pools to $100,000–$3,000,000 liquidity, $30,000–$2,000,000 24-hour volume, and 14–180 days old. It excludes configured stablecoin, wrapped-asset, tokenized-stock, and liquid-staking categories/symbols in [config/candidates.json](./config/candidates.json), then requires 1,000–150,000 holders and at least six days of holders-chart history. Results are sorted by seven-day holder-count change, most negative first. The command enriches at most six tokens and uses at most 13 requests; it prints the actual request count at completion. Candidate metrics include compact CoinGecko / GeckoTerminal evidence.
 
 ## Development
 

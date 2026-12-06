@@ -3,12 +3,7 @@ import type { CoinGeckoClient } from "../coingecko/client.js";
 import type { Evidence } from "../evidence/evidence.js";
 
 const NETWORK = "solana";
-const MIN_RESERVE_USD = 200_000;
-const MAX_RESERVE_USD = 5_000_000;
-const MIN_VOLUME_USD = 50_000;
-const MIN_POOL_AGE_HOURS = 14 * 24;
-const MAX_REQUESTS = 9;
-const MAX_TOKEN_INFO_REQUESTS = MAX_REQUESTS - 1;
+const MAX_REQUESTS = 14;
 
 const decimalString = z.string()
   .regex(/^(?:\d+\.?\d*|\.\d+)$/)
@@ -38,6 +33,7 @@ const poolListingSchema = z.object({
     attributes: z.object({
       address: z.string().optional(),
       symbol: z.string().optional(),
+      name: z.string().optional(),
     }),
   })).optional(),
 });
@@ -46,11 +42,49 @@ const tokenInfoSchema = z.object({
   data: z.object({
     attributes: z.object({
       address: z.string().min(1),
+      name: z.string().optional(),
       symbol: z.string().min(1),
+      categories: z.array(z.string()).optional(),
       holders: z.object({ count: z.number().int().nonnegative() }),
     }),
   }),
 });
+
+const holderChartSchema = z.object({
+  data: z.object({
+    attributes: z.object({
+      token_holders_list: z.array(z.tuple([
+        z.string().datetime({ offset: true }),
+        z.number().int().nonnegative(),
+      ])),
+    }),
+  }),
+});
+
+const candidatesConfigSchema = z.object({
+  minimumLiquidityUsd: z.number().nonnegative(),
+  maximumLiquidityUsd: z.number().positive(),
+  minimumVolume24hUsd: z.number().nonnegative(),
+  maximumVolume24hUsd: z.number().positive(),
+  minimumPoolAgeDays: z.number().nonnegative(),
+  maximumPoolAgeDays: z.number().positive(),
+  minimumHolderCount: z.number().int().nonnegative(),
+  maximumHolderCount: z.number().int().positive(),
+  minimumHolderHistoryDays: z.number().positive().max(7),
+  maxCandidates: z.number().int().positive().max(6),
+  denylist: z.object({
+    categorySubstrings: z.array(z.string()),
+    symbolExact: z.array(z.string()),
+    symbolSubstrings: z.array(z.string()),
+    nameSubstrings: z.array(z.string()),
+  }),
+});
+
+export type CandidatesConfig = z.infer<typeof candidatesConfigSchema>;
+
+export function parseCandidatesConfig(input: unknown): CandidatesConfig {
+  return candidatesConfigSchema.parse(input);
+}
 
 export interface CandidateToken {
   symbol: string;
@@ -58,13 +92,19 @@ export interface CandidateToken {
   liquidityUsd: number;
   volume24hUsd: number;
   holderCount: number;
+  holderChange7dPct: number;
+  holderChange: {
+    firstCount: number;
+    lastCount: number;
+  };
   poolAddress: string;
-  poolAgeHours: number;
+  poolAgeDays: number;
   evidence: {
     liquidityUsd: Evidence;
     volume24hUsd: Evidence;
-    poolAgeHours: Evidence;
+    poolAgeDays: Evidence;
     holderCount: Evidence;
+    holderChange7dPct: Evidence;
   };
 }
 
@@ -77,19 +117,23 @@ export interface CandidateListing {
 
 export interface CandidateOptions {
   now?: number;
-  maxCandidates?: number;
+  config: CandidatesConfig;
 }
 
-const poolFilters = {
-  networks: NETWORK,
-  include: "base_token,quote_token",
-  page: "1",
-  sort: "h24_volume_usd_desc",
-  reserve_in_usd_min: String(MIN_RESERVE_USD),
-  reserve_in_usd_max: String(MAX_RESERVE_USD),
-  h24_volume_usd_min: String(MIN_VOLUME_USD),
-  pool_created_hour_min: String(MIN_POOL_AGE_HOURS),
-};
+function poolFiltersFor(config: CandidatesConfig): Record<string, string> {
+  return {
+    networks: NETWORK,
+    include: "base_token,quote_token",
+    page: "1",
+    sort: "h24_volume_usd_desc",
+    reserve_in_usd_min: String(config.minimumLiquidityUsd),
+    reserve_in_usd_max: String(config.maximumLiquidityUsd),
+    h24_volume_usd_min: String(config.minimumVolume24hUsd),
+    h24_volume_usd_max: String(config.maximumVolume24hUsd),
+    pool_created_hour_min: String(config.minimumPoolAgeDays * 24),
+    pool_created_hour_max: String(config.maximumPoolAgeDays * 24),
+  };
+}
 
 function makeEvidence(
   endpoint: string,
@@ -103,13 +147,14 @@ function makeEvidence(
 
 function includedById(
   entries: z.infer<typeof poolListingSchema>["included"],
-): Map<string, { address: string | undefined; symbol: string | undefined }> {
+): Map<string, { address: string | undefined; symbol: string | undefined; name: string | undefined }> {
   return new Map(
     (entries ?? [])
       .filter((entry) => entry.type === "token")
       .map((entry) => [entry.id, {
         address: entry.attributes.address,
         symbol: entry.attributes.symbol,
+        name: entry.attributes.name,
       }]),
   );
 }
@@ -126,17 +171,68 @@ function getSuccessfulBody(
   return body;
 }
 
+function containsAny(value: string | undefined, terms: string[]): boolean {
+  const normalized = value?.toLocaleLowerCase();
+  return normalized !== undefined && terms.some((term) =>
+    normalized.includes(term.toLocaleLowerCase()));
+}
+
+function isDenied(
+  token: { name?: string; symbol: string; categories?: string[] },
+  denylist: CandidatesConfig["denylist"],
+): boolean {
+  const symbol = token.symbol.toLocaleLowerCase();
+  return denylist.symbolExact.some((item) => symbol === item.toLocaleLowerCase()) ||
+    containsAny(token.symbol, denylist.symbolSubstrings) ||
+    containsAny(token.name, denylist.nameSubstrings) ||
+    token.categories?.some((category) => containsAny(category, denylist.categorySubstrings)) === true;
+}
+
+function holderChange(
+  input: unknown,
+  now: number,
+  minimumHistoryDays: number,
+): {
+  first: [string, number];
+  last: [string, number];
+  changePct: number;
+} | undefined {
+  const parsed = holderChartSchema.safeParse(input);
+  if (!parsed.success) return undefined;
+  const start = now - 7 * 24 * 60 * 60 * 1000;
+  const points = parsed.data.data.attributes.token_holders_list
+    .filter(([timestamp]) => {
+      const time = Date.parse(timestamp);
+      return time >= start && time <= now;
+    })
+    .sort(([left], [right]) => Date.parse(left) - Date.parse(right));
+  const first = points[0];
+  const last = points.at(-1);
+  if (
+    !first ||
+    !last ||
+    Date.parse(last[0]) - Date.parse(first[0]) < minimumHistoryDays * 24 * 60 * 60 * 1000 ||
+    first[1] === 0
+  ) {
+    return undefined;
+  }
+
+  return {
+    first,
+    last,
+    changePct: ((last[1] - first[1]) / first[1]) * 100,
+  };
+}
+
 export async function findCandidates(
   client: CoinGeckoClient,
-  options: CandidateOptions = {},
+  options: CandidateOptions,
 ): Promise<CandidateListing> {
+  const config = options.config;
   const now = options.now ?? Date.now();
-  const maxCandidates = Math.min(
-    MAX_TOKEN_INFO_REQUESTS,
-    Math.max(0, Math.floor(options.maxCandidates ?? MAX_TOKEN_INFO_REQUESTS)),
-  );
   const poolsEndpoint = "/onchain/pools/megafilter";
-  const poolResponse = await client.get(poolsEndpoint, poolFilters);
+  const requestParams = poolFiltersFor(config);
+  const poolResponse = await client.get(poolsEndpoint, requestParams);
   const poolBody = getSuccessfulBody(
     poolResponse.status,
     poolResponse.ok,
@@ -148,10 +244,12 @@ export async function findCandidates(
   const notices = new Set<string>();
   const tokenCandidates = new Map<string, {
     mintAddress: string;
+    symbolHint?: string;
+    nameHint?: string;
     poolAddress: string;
     liquidityUsd: number;
     volume24hUsd: number;
-    poolAgeHours: number;
+    poolAgeDays: number;
     poolPointer: string;
     poolRaw: z.infer<typeof poolSchema>["attributes"];
   }>();
@@ -162,16 +260,17 @@ export async function findCandidates(
       notices.add("Pools missing required documented fields were omitted.");
       continue;
     }
-
     const pool = parsed.data;
-    const ageHours = (now - Date.parse(pool.attributes.pool_created_at)) / 3_600_000;
+    const poolAgeDays = (now - Date.parse(pool.attributes.pool_created_at)) / 86_400_000;
     const liquidityUsd = Number(pool.attributes.reserve_in_usd);
     const volume24hUsd = Number(pool.attributes.volume_usd.h24);
     if (
-      ageHours <= MIN_POOL_AGE_HOURS ||
-      liquidityUsd < MIN_RESERVE_USD ||
-      liquidityUsd > MAX_RESERVE_USD ||
-      volume24hUsd <= MIN_VOLUME_USD
+      poolAgeDays < config.minimumPoolAgeDays ||
+      poolAgeDays > config.maximumPoolAgeDays ||
+      liquidityUsd < config.minimumLiquidityUsd ||
+      liquidityUsd > config.maximumLiquidityUsd ||
+      volume24hUsd < config.minimumVolume24hUsd ||
+      volume24hUsd > config.maximumVolume24hUsd
     ) {
       continue;
     }
@@ -185,74 +284,123 @@ export async function findCandidates(
 
     tokenCandidates.set(baseToken.address, {
       mintAddress: baseToken.address,
+      ...(baseToken.symbol ? { symbolHint: baseToken.symbol } : {}),
+      ...(baseToken.name ? { nameHint: baseToken.name } : {}),
       poolAddress: pool.attributes.address,
       liquidityUsd,
       volume24hUsd,
-      poolAgeHours: ageHours,
+      poolAgeDays,
       poolPointer: `/data/${index}`,
       poolRaw: pool.attributes,
     });
   }
 
   const candidates: CandidateToken[] = [];
-  for (const candidate of [...tokenCandidates.values()].slice(0, maxCandidates)) {
-    const endpoint = `/onchain/networks/${NETWORK}/tokens/${encodeURIComponent(candidate.mintAddress)}/info`;
-    const tokenInfo = await client.get(endpoint);
-    if (!tokenInfo.ok) {
+  let infoRequests = 0;
+  for (const candidate of tokenCandidates.values()) {
+    if (infoRequests >= config.maxCandidates) break;
+    if (isDenied({
+      symbol: candidate.symbolHint ?? "",
+      ...(candidate.nameHint ? { name: candidate.nameHint } : {}),
+    }, config.denylist)) {
+      continue;
+    }
+
+    const infoEndpoint = `/onchain/networks/${NETWORK}/tokens/${encodeURIComponent(candidate.mintAddress)}/info`;
+    infoRequests += 1;
+    const infoResponse = await client.get(infoEndpoint);
+    if (!infoResponse.ok) {
       notices.add("Candidates without a successful token-info response were omitted.");
       continue;
     }
-    const parsed = tokenInfoSchema.safeParse(tokenInfo.body);
-    if (!parsed.success || parsed.data.data.attributes.address !== candidate.mintAddress) {
+    const infoParsed = tokenInfoSchema.safeParse(infoResponse.body);
+    if (!infoParsed.success || infoParsed.data.data.attributes.address !== candidate.mintAddress) {
       notices.add("Candidates missing matching holder-count data were omitted.");
       continue;
     }
 
-    const attributes = parsed.data.data.attributes;
+    const attributes = infoParsed.data.data.attributes;
+    if (isDenied({
+      symbol: attributes.symbol,
+      ...(attributes.name ? { name: attributes.name } : {}),
+      ...(attributes.categories ? { categories: attributes.categories } : {}),
+    }, config.denylist)) continue;
+    const holderCount = attributes.holders.count;
+    if (
+      holderCount < config.minimumHolderCount ||
+      holderCount > config.maximumHolderCount
+    ) {
+      continue;
+    }
+
+    const chartEndpoint =
+      `/onchain/networks/${NETWORK}/tokens/${encodeURIComponent(candidate.mintAddress)}/holders_chart`;
+    const chartParams = { days: "7" };
+    const chartResponse = await client.get(chartEndpoint, chartParams);
+    if (!chartResponse.ok) {
+      notices.add("Candidates without a successful holders-chart response were omitted.");
+      continue;
+    }
+    const change = holderChange(chartResponse.body, now, config.minimumHolderHistoryDays);
+    if (!change) {
+      notices.add("Candidates with incomplete seven-day holder history were omitted.");
+      continue;
+    }
+
     const poolFetchedAt = poolResponse.headers.date ?? new Date(now).toISOString();
-    const infoFetchedAt = tokenInfo.headers.date ?? new Date(now).toISOString();
-    const params = poolFilters;
+    const infoFetchedAt = infoResponse.headers.date ?? new Date(now).toISOString();
+    const chartFetchedAt = chartResponse.headers.date ?? new Date(now).toISOString();
     candidates.push({
       symbol: attributes.symbol,
       mintAddress: candidate.mintAddress,
       liquidityUsd: candidate.liquidityUsd,
       volume24hUsd: candidate.volume24hUsd,
-      holderCount: attributes.holders.count,
+      holderCount,
+      holderChange7dPct: change.changePct,
+      holderChange: { firstCount: change.first[1], lastCount: change.last[1] },
       poolAddress: candidate.poolAddress,
-      poolAgeHours: candidate.poolAgeHours,
+      poolAgeDays: candidate.poolAgeDays,
       evidence: {
         liquidityUsd: makeEvidence(
           poolsEndpoint,
-          params,
+          requestParams,
           poolFetchedAt,
           candidate.poolRaw.reserve_in_usd,
           `${candidate.poolPointer}/attributes/reserve_in_usd`,
         ),
         volume24hUsd: makeEvidence(
           poolsEndpoint,
-          params,
+          requestParams,
           poolFetchedAt,
           candidate.poolRaw.volume_usd,
           `${candidate.poolPointer}/attributes/volume_usd/h24`,
         ),
-        poolAgeHours: makeEvidence(
+        poolAgeDays: makeEvidence(
           poolsEndpoint,
-          params,
+          requestParams,
           poolFetchedAt,
           candidate.poolRaw.pool_created_at,
           `${candidate.poolPointer}/attributes/pool_created_at`,
         ),
         holderCount: makeEvidence(
-          endpoint,
+          infoEndpoint,
           {},
           infoFetchedAt,
-          attributes.holders.count,
+          holderCount,
           "/data/attributes/holders/count",
+        ),
+        holderChange7dPct: makeEvidence(
+          chartEndpoint,
+          chartParams,
+          chartFetchedAt,
+          { first: change.first, last: change.last, changePct: change.changePct },
+          "/data/attributes/token_holders_list",
         ),
       },
     });
   }
 
+  candidates.sort((left, right) => left.holderChange7dPct - right.holderChange7dPct);
   if (client.requestsMade > MAX_REQUESTS) {
     throw new Error("Candidate request budget exceeded");
   }
@@ -264,5 +412,3 @@ export async function findCandidates(
     requestsMaximum: MAX_REQUESTS,
   };
 }
-
-export const candidateQuery = poolFilters;
