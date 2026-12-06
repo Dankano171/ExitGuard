@@ -6,7 +6,7 @@ import type {
   LiquiditySnapshot,
   PriceSnapshot,
 } from "../src/data/types.js";
-import { normalizeHoldersChart } from "../src/data/normalizers.js";
+import { normalizeHoldersChart, normalizeTopHolders } from "../src/data/normalizers.js";
 import { evidenced, type EvidenceContext, type Evidenced } from "../src/evidence/evidence.js";
 import { evaluateRisk, type RiskReport } from "../src/risk/engine.js";
 import { renderCheckOutput } from "../src/risk/format.js";
@@ -17,6 +17,7 @@ const policy = parseRiskPolicy(
 );
 const tokenAddress = "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump";
 const baseTime = Date.parse("2026-12-05T00:00:00.000Z");
+const HOUR_MS = 60 * 60 * 1000;
 
 function source(_pointer: string, fetchedAt = new Date(baseTime).toISOString()): EvidenceContext {
   return {
@@ -188,6 +189,106 @@ describe("deterministic risk engine", () => {
     expect(report.verdict).toBe("SAFE");
     expect(report.priceUsd?.value).toBe(0.000001);
     expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("measures concentration against the same ten eligible wallet addresses despite rank and LP changes", () => {
+    const series = syntheticInput();
+    const rowsAt = (time: string, reordered: boolean) => {
+      const holders: Array<{
+        rank: number;
+        address: string;
+        label: string | null;
+        amount: string;
+        percentage: string;
+        value: string;
+      }> = Array.from({ length: 11 }, (_, index) => {
+        const address = `holder-${index + 1}`;
+        const rank = reordered
+          ? index < 9 ? index + 2 : index === 9 ? 12 : 11
+          : index + 1;
+        const percentage = index === 9 && reordered ? "0.5" : index === 10 ? "0.1" : "1.5";
+        return {
+          rank,
+          address,
+          label: null,
+          amount: "100",
+          percentage,
+          value: "1",
+        };
+      });
+      holders.push({
+        rank: reordered ? 1 : 12,
+        address: "liquidity-pool-holder",
+        label: "LP",
+        amount: "1000",
+        percentage: "12",
+        value: "12",
+      });
+      return normalizeTopHolders({
+        data: { attributes: { last_updated_at: time, holders } },
+      }, {
+        endpoint: "/onchain/networks/solana/tokens/{token}/top_holders",
+        paramsWithoutKey: { holders: "40" },
+        fetchedAt: time,
+      }, ["lp"]);
+    };
+    const timestamps = [-96, -72, -48, -24, 0].map(
+      (hours) => new Date(baseTime + hours * HOUR_MS).toISOString(),
+    );
+    const concentrations = timestamps.map((time, index) => rowsAt(time, index === timestamps.length - 1));
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: series.holders,
+      concentrationSnapshots: concentrations,
+      liquiditySnapshots: series.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(concentrations[1]?.excludedLabels.value).toEqual(["LP"]);
+    expect(concentrations[1]?.members?.value).toHaveLength(11);
+    expect(concentrations[1]?.top10Pct.value).toBeCloseTo(15);
+    expect(concentrations.at(-1)?.top10Pct.value).toBeCloseTo(13.6);
+    expect(report.concentrationDrift.changeTop10PctPoints?.value).toBeCloseTo(-1);
+    expect(report.concentrationDrift.firstPoint?.value.value).toBeCloseTo(15);
+    expect(report.concentrationDrift.lastPoint?.value.value).toBeCloseTo(14);
+
+    const legacyReport = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: series.holders,
+      concentrationSnapshots: concentrations.map((snapshot) => ({
+        ...snapshot,
+        members: undefined,
+      })),
+      liquiditySnapshots: series.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+    expect(legacyReport.concentrationDrift.changeTop10PctPoints?.value).toBeCloseTo(-1);
+  });
+
+  it("computes liquidity decay only across snapshots for the latest pinned pool and evidences its address", () => {
+    const series = syntheticInput();
+    const pools = ["pool-a", "pool-b", "pool-a", "pool-b", "pool-b"];
+    const reserves = [1_000_000, 100_000, 1_000_000, 100_000, 100_000];
+    const liquidities = series.liquidities.map((snapshot, index) => {
+      const ts = snapshot.ts.value;
+      const poolAddress = pools[index]!;
+      return {
+        ...snapshot,
+        poolAddress: stringValue(poolAddress, `/liquidity/${index}/pool`, ts),
+        reserveUsd: numberValue(reserves[index]!, `/liquidity/${index}/reserveUsd`, ts),
+      };
+    });
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: series.holders,
+      concentrationSnapshots: series.concentrations,
+      liquiditySnapshots: liquidities,
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(report.liquidityDecay.poolAddress?.value).toBe("pool-b");
+    expect(report.liquidityDecay.changeReservePct?.value).toBe(0);
+    expect(report.liquidityDecay.breached).toBe(false);
+    expect(report.liquidityDecay.firstPoint?.value.evidence)
+      .toContainEqual(expect.objectContaining({ rawValue: "pool-b", jsonPointer: "/liquidity/1/pool" }));
+    expect(report.verdict).toBe("SAFE");
   });
 
   it("rejects insufficient history before assigning a risk verdict", () => {

@@ -44,6 +44,8 @@ npm run replay -- slow-rug --json
 
 **Replay data is synthetic and clearly labelled `SYNTHETIC`; it is not live market data.** Live `check` and `watch` use real CoinGecko / GeckoTerminal responses. A structural EXIT requires at least two of the holder, concentration, and liquidity factors to breach, with the configured history coverage satisfied. Price alone cannot cause EXIT.
 
+Top-holder concentration excludes configured LP/pool/burn/exchange labels, then follows the same ten eligible wallet addresses from the start to the end of each comparison window. Liquidity history is pinned to the highest-reserve pool found during first-sight discovery and only snapshots for that pool are compared.
+
 Check a live OnchainOHLCV stream (requires WebSocket access on the API plan):
 
 ```sh
@@ -128,7 +130,7 @@ The [poll workflow](./.github/workflows/poll.yml) polls `watchlist.txt` every 30
 
 To run it manually, open **Actions → CoinGecko poll → Run workflow**. The first run bootstraps holder history from `holders_chart`; point-in-time concentration and liquidity have only one sample, so `INSUFFICIENT_DATA` is expected until later polls. Poll state is restored from and saved to the Actions cache, and uploaded as a downloadable artifact retained for 14 days.
 
-The workflow runs 48 times per day. Each warmed-up mint uses 3 requests per run (holders chart, top holders, and pool details), or `3 × mints × 48` requests per day. First run adds one pool-discovery request per mint: `4 × mints` total. The per-run cap defaults to 100 requests and can be set with `COINGECKO_RUN_REQUEST_CAP`; the cumulative persisted cap defaults to 20,000 and can be set with `COINGECKO_CREDIT_CAP`. Failed individual requests are logged and do not fail the poll.
+The workflow runs 48 times per day. Each warmed-up mint uses 3 requests per run (holders chart, top holders, and pinned-pool details), or `3 × mints × 48` requests per day. First sight adds pool discovery: one request per page, scanning at most 10 pages and stopping once the final page is confirmed. So the first run uses at most `13 × mints` requests; actual cost is lower when discovery spans fewer pages. The per-run cap defaults to 100 requests and can be set with `COINGECKO_RUN_REQUEST_CAP`; the cumulative persisted cap defaults to 20,000 and can be set with `COINGECKO_CREDIT_CAP`. Failed individual requests are logged and do not fail the poll.
 
 ## Development
 

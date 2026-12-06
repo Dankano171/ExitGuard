@@ -13,6 +13,13 @@ export interface ConcentrationSnapshot {
   top10Pct: Evidenced<number>;
   top1Pct: Evidenced<number>;
   excludedLabels: Evidenced<string[]>;
+  members?: Evidenced<ConcentrationMember[]> | undefined;
+}
+
+export interface ConcentrationMember {
+  address: string;
+  rank: number;
+  percentage: number;
 }
 
 export interface LiquiditySnapshot {
@@ -61,6 +68,15 @@ const stringArrayValueSchema = z.object({
   evidence: z.array(evidenceSchema).min(1),
 });
 
+const concentrationMembersValueSchema = z.object({
+  value: z.array(z.object({
+    address: z.string().min(1),
+    rank: z.number().int().positive(),
+    percentage: z.number().finite().min(0).max(100),
+  })),
+  evidence: z.array(evidenceSchema).min(1),
+});
+
 export const holderSnapshotSchema: z.ZodType<HolderSnapshot> = z.object({
   ts: stringValueSchema,
   holderCount: numberValueSchema,
@@ -71,6 +87,7 @@ export const concentrationSnapshotSchema: z.ZodType<ConcentrationSnapshot> = z.o
   top10Pct: numberValueSchema,
   top1Pct: numberValueSchema,
   excludedLabels: stringArrayValueSchema,
+  members: concentrationMembersValueSchema.optional(),
 });
 
 export const liquiditySnapshotSchema: z.ZodType<LiquiditySnapshot> = z.object({

@@ -71,8 +71,9 @@ h2 { margin-bottom: 0; font-size: clamp(1.45rem, 5vw, 2rem); letter-spacing: -.0
 .bar-track { height: .42rem; margin-top: .38rem; overflow: hidden; border-radius: 1rem; background: var(--surface-soft); }
 .bar-fill { height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
 .bar-fill.breached { background: var(--danger); }
-.coverage { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; }
-.coverage-chip { padding: .28rem .5rem; border-radius: .45rem; background: var(--surface-soft); color: var(--muted); font-size: .7rem; }
+.coverage-copy { margin: 1rem 0; color: var(--muted); font-size: .78rem; }
+.missing-copy { margin: .7rem 0; padding: .7rem; border-radius: .6rem; color: var(--watch); background: var(--watch-soft); font-size: .77rem; }
+.missing-copy ul { margin: .35rem 0 0; padding-left: 1.2rem; }
 details { border-top: 1px solid var(--line); padding-top: .75rem; }
 summary { cursor: pointer; color: var(--accent); font-size: .82rem; font-weight: 700; }
 .evidence-list { display: grid; gap: .55rem; margin: .8rem 0 0; padding: 0; list-style: none; }
@@ -98,7 +99,9 @@ button:hover { filter: brightness(1.08); }
 .gate-list li { display: flex; justify-content: space-between; gap: .8rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); font-size: .83rem; }
 .gate-status { color: var(--accent); font-weight: 850; }
 .gate-status.fail { color: var(--danger); }
-.gate-evidence { display: block; margin-top: .2rem; color: var(--muted); font: .67rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.gate-details { border: 0; padding: 0; margin-top: .25rem; }
+.gate-details summary { font-size: .68rem; }
+.gate-details small { display: block; margin-top: .3rem; color: var(--muted); font: .67rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .info-grid { display: grid; gap: .9rem; }
 .info-panel { padding: 1.15rem; }
 .info-panel p:not(.eyebrow) { margin: .9rem 0 0; color: var(--muted); font-size: .88rem; }

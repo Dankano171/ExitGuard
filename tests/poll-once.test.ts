@@ -20,13 +20,27 @@ afterEach(async () => {
   directory = "";
 });
 
-function createClient(apiKey: string, failTopHolders = false) {
+function createClient(
+  apiKey: string,
+  failTopHolders = false,
+  firstPoolPage?: unknown,
+  additionalPoolPages: Record<string, unknown> = {},
+) {
   const paths: string[] = [];
   const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
     const url = new URL(input.toString());
     paths.push(url.pathname);
     if (failTopHolders && url.pathname.endsWith("/top_holders")) {
       return new Response("temporary error", { status: 503 });
+    }
+    if (url.pathname.includes("/tokens/") && url.pathname.endsWith("/pools")) {
+      const page = url.searchParams.get("page") ?? "1";
+      if (page !== "1") {
+        const pageResult = additionalPoolPages[page];
+        if (pageResult !== undefined) return Response.json(pageResult);
+        return Response.json({ data: [] });
+      }
+      if (firstPoolPage !== undefined) return Response.json(firstPoolPage);
     }
 
     const fixtureKey = url.pathname.endsWith("/holders_chart")
@@ -40,6 +54,13 @@ function createClient(apiKey: string, failTopHolders = false) {
       new URL(`../fixtures/${fixtureKey}.json`, import.meta.url),
       "utf8",
     );
+    if (url.pathname.includes("/pools/")) {
+      const poolDetails = JSON.parse(body) as {
+        data: { attributes: { address: string } };
+      };
+      poolDetails.data.attributes.address = decodeURIComponent(url.pathname.split("/").at(-1)!);
+      return Response.json(poolDetails);
+    }
     return new Response(body, { status: 200 });
   });
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -73,12 +94,71 @@ describe("runPollOnce", () => {
 
     expect(paths.filter((path) => path.endsWith("/holders_chart"))).toHaveLength(1);
     expect(paths.filter((path) => path.endsWith("/top_holders"))).toHaveLength(1);
-    expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(1);
+    expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(2);
     expect(paths.filter((path) => path.includes("/pools/"))).toHaveLength(1);
     expect(result.report.verdict).toBe("INSUFFICIENT_DATA");
     expect(result.errors).toEqual([]);
-    expect(client.requestsMade).toBe(4);
+    expect(client.requestsMade).toBe(5);
     expect((await snapshotStore.readHolderHistory(mint)).length).toBe(404);
+    const topPools = JSON.parse(
+      await readFile(new URL("../fixtures/top-pools.json", import.meta.url), "utf8"),
+    ) as { data: Array<{ attributes: { address: string; reserve_in_usd: string } }> };
+    const highestReservePool = [...topPools.data].sort(
+      (left, right) => Number(right.attributes.reserve_in_usd) - Number(left.attributes.reserve_in_usd),
+    )[0]!.attributes.address;
+    expect((await stateStore.read()).tokens[mint]?.poolAddress).toBe(highestReservePool);
+    expect((await snapshotStore.readLiquidity(mint))[0]?.poolAddress.value).toBe(highestReservePool);
+  });
+
+  it("pins the highest-reserve pool at first sight and never follows later top-pool changes", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-poll-pinned-pool-"));
+    const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
+    const stateStore = new PollerStateStore(join(directory, "poller-state.json"));
+    const firstPool = {
+      data: Array.from({ length: 20 }, (_, index) => ({
+        attributes: { address: `page-one-pool-${index}`, reserve_in_usd: "1000" },
+      })),
+    };
+    const secondPoolPage = {
+      data: [
+        { attributes: { address: "low-reserve-pool", reserve_in_usd: "2000" } },
+        { attributes: { address: "high-reserve-pool", reserve_in_usd: "9000" } },
+      ],
+    };
+    const { client, paths } = createClient(
+      "secret-poll-key",
+      false,
+      firstPool,
+      { "2": secondPoolPage },
+    );
+
+    await runPollOnce({
+      tokenAddress: mint,
+      client,
+      snapshotStore,
+      stateStore,
+      policy,
+      now: Date.parse("2026-12-06T00:00:00.000Z"),
+    });
+    const changedPoolPage = {
+      data: [{ attributes: { address: "new-high-pool", reserve_in_usd: "100000" } }],
+    };
+    const laterClient = createClient("secret-poll-key", false, changedPoolPage).client;
+    await runPollOnce({
+      tokenAddress: mint,
+      client: laterClient,
+      snapshotStore,
+      stateStore,
+      policy,
+      now: Date.parse("2026-12-06T01:00:00.000Z"),
+    });
+
+    const liquidity = await snapshotStore.readLiquidity(mint);
+    expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(2);
+    expect(paths.some((path) => path.endsWith("/pools/high-reserve-pool"))).toBe(true);
+    expect((await stateStore.read()).tokens[mint]?.poolAddress).toBe("high-reserve-pool");
+    expect(liquidity.map((snapshot) => snapshot.poolAddress.value))
+      .toEqual(["high-reserve-pool", "high-reserve-pool"]);
   });
 
   it("continues after one request fails and never exposes the API key in output", async () => {
@@ -105,7 +185,7 @@ describe("runPollOnce", () => {
 
     expect(paths.filter((path) => path.endsWith("/holders_chart"))).toHaveLength(1);
     expect(paths.filter((path) => path.endsWith("/top_holders"))).toHaveLength(1);
-    expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(1);
+    expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(2);
     expect(paths.filter((path) => path.includes("/pools/"))).toHaveLength(1);
     expect(result.errors).toHaveLength(1);
     expect(result.report.verdict).toBe("INSUFFICIENT_DATA");

@@ -6,6 +6,7 @@ import {
 } from "../evidence/evidence.js";
 import type {
   ConcentrationSnapshot,
+  ConcentrationMember,
   HolderSnapshot,
   LiquiditySnapshot,
   OhlcvCandle,
@@ -119,17 +120,22 @@ export function normalizeTopHolders(
   });
   const eligible = allHolders
     .filter((holder) => !excluded.includes(holder))
-    .sort((left, right) => left.rank - right.rank)
-    .slice(0, 10);
-  if (eligible.length === 0) {
+    .sort((left, right) => left.rank - right.rank);
+  const topTen = eligible.slice(0, 10);
+  if (topTen.length === 0) {
     throw new Error("Top holders response has no eligible holders after label exclusions");
   }
 
   const holderPointer = pointer(["data", "attributes", "holders"]);
   const rawHolders = rawAt(raw, ["data", "attributes", "holders"]);
-  const top1 = eligible[0];
+  const top1 = topTen[0];
   if (!top1) throw new Error("Top holders response is missing its first eligible holder");
   const top1Index = allHolders.indexOf(top1);
+  const members: ConcentrationMember[] = eligible.map((holder) => ({
+    address: holder.address,
+    rank: holder.rank,
+    percentage: holder.percentage,
+  }));
 
   return {
     ts: evidenced(
@@ -139,7 +145,7 @@ export function normalizeTopHolders(
       pointer(["data", "attributes", "last_updated_at"]),
     ),
     top10Pct: {
-      value: eligible.reduce((sum, holder) => sum + holder.percentage, 0),
+      value: topTen.reduce((sum, holder) => sum + holder.percentage, 0),
       evidence: evidenceForRows(context, rawHolders, holderPointer),
     },
     top1Pct: evidenced(
@@ -155,6 +161,10 @@ export function normalizeTopHolders(
         rawHolders,
         holderPointer,
       ),
+    },
+    members: {
+      value: members,
+      evidence: evidenceForRows(context, rawHolders, holderPointer),
     },
   };
 }

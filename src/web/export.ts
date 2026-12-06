@@ -10,12 +10,12 @@ interface EvidenceReference {
   params: Record<string, string>;
   timestamp: string;
   metric: string;
-  value: number | null;
+  value: number | string | null;
 }
 
 interface EvidenceMeasurement {
   metric: string;
-  value: number | null;
+  value: number | string | null;
   evidence: Array<{ endpoint: string; paramsWithoutKey: Record<string, string>; fetchedAt: string }>;
 }
 
@@ -52,6 +52,26 @@ function projectReport(report: RiskReport) {
       holderTrend: report.coverage.factors.holderTrend.hours.value,
       concentrationDrift: report.coverage.factors.concentrationDrift.hours.value,
       liquidityDecay: report.coverage.factors.liquidityDecay.hours.value,
+    },
+    coverage: {
+      reasons: report.coverage.reasons,
+      factors: {
+        holderTrend: {
+          hours: report.coverage.factors.holderTrend.hours.value,
+          minimumHours: report.coverage.factors.holderTrend.minimumHours.value,
+          sufficient: report.coverage.factors.holderTrend.sufficient,
+        },
+        concentrationDrift: {
+          hours: report.coverage.factors.concentrationDrift.hours.value,
+          minimumHours: report.coverage.factors.concentrationDrift.minimumHours.value,
+          sufficient: report.coverage.factors.concentrationDrift.sufficient,
+        },
+        liquidityDecay: {
+          hours: report.coverage.factors.liquidityDecay.hours.value,
+          minimumHours: report.coverage.factors.liquidityDecay.minimumHours.value,
+          sufficient: report.coverage.factors.liquidityDecay.sufficient,
+        },
+      },
     },
     factors: {
       holderTrend: {
@@ -92,6 +112,13 @@ function projectReport(report: RiskReport) {
         breached: liquidity.breached,
         evidence: evidenceReferences(
           [
+            ...(liquidity.poolAddress
+              ? [{
+                metric: "pinned pool address",
+                value: liquidity.poolAddress.value,
+                evidence: liquidity.poolAddress.evidence,
+              }]
+              : []),
             { metric: "pool reserve change (%)", value: liquidity.changeReservePct?.value ?? null, evidence: liquidity.changeReservePct?.evidence ?? [] },
             { metric: "liquidity threshold (%)", value: liquidity.thresholdPct.value, evidence: liquidity.thresholdPct.evidence },
             { metric: "liquidity history coverage (hours)", value: report.coverage.factors.liquidityDecay.hours.value, evidence: report.coverage.factors.liquidityDecay.hours.evidence },
@@ -119,7 +146,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   const uniqueWatchlist = [...new Set(watchlist)];
   const snapshotStore = new SnapshotStore(options.snapshotRoot);
   const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
-  const liveSummary = [];
+  const liveTokens = [];
 
   for (const tokenAddress of uniqueWatchlist) {
     validateSolanaAddress(tokenAddress);
@@ -134,8 +161,9 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       concentrationSnapshots,
       liquiditySnapshots,
     }, options.policy, evaluatedAt);
-    liveSummary.push(projectReport(report));
+    liveTokens.push(projectReport(report));
   }
+  const liveSummary = { exportedAt: new Date().toISOString(), tokens: liveTokens };
 
   const replayData: Record<string, unknown> = {};
   for (const scenarioId of ["slow-rug", "price-crash"]) {

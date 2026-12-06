@@ -53,8 +53,9 @@ describe("static web data export", () => {
     const bundledData = await readFile(join(directory, "web", "data.js"), "utf8");
     const outputs = { summary, slowRug, priceCrash, bundledData };
 
-    expect(Array.isArray(summary)).toBe(true);
-    expect(summary).toHaveLength(1);
+    expect(summary).toHaveProperty("tokens");
+    expect(summary).toHaveProperty("exportedAt");
+    expect((summary as { tokens: unknown[] }).tokens).toHaveLength(1);
     expect(slowRug).toHaveProperty("label", "SYNTHETIC");
     expect(priceCrash).toHaveProperty("label", "SYNTHETIC");
     expect(bundledData).toContain("window.EXITGUARD_DATA");

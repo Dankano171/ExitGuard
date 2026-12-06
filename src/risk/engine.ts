@@ -6,6 +6,7 @@ import {
 } from "../evidence/evidence.js";
 import type {
   ConcentrationSnapshot,
+  ConcentrationMember,
   HolderSnapshot,
   LiquiditySnapshot,
   PriceSnapshot,
@@ -58,6 +59,7 @@ export interface RiskReport {
   liquidityDecay: {
     firstPoint: RiskPoint | null;
     lastPoint: RiskPoint | null;
+    poolAddress: Evidenced<string> | null;
     changeReservePct: Evidenced<number> | null;
     thresholdPct: Evidenced<number>;
     weight: Evidenced<number>;
@@ -123,26 +125,108 @@ function valuesForHolders(snapshots: HolderSnapshot[]): TimedValue[] {
     .sort((left, right) => left.time - right.time);
 }
 
-function valuesForConcentrations(snapshots: ConcentrationSnapshot[]): TimedValue[] {
+function valuesForLiquidities(snapshots: LiquiditySnapshot[]): TimedValue[] {
+  const latest = [...snapshots]
+    .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value))
+    .at(-1);
+  const pinnedPoolAddress = latest?.poolAddress.value;
   return snapshots
+    .filter((snapshot) => snapshot.poolAddress.value === pinnedPoolAddress)
     .map((snapshot) => ({
       time: Date.parse(snapshot.ts.value),
-      value: snapshot.top10Pct.value,
-      evidence: [...snapshot.ts.evidence, ...snapshot.top10Pct.evidence],
+      value: snapshot.reserveUsd.value,
+      evidence: [
+        ...snapshot.ts.evidence,
+        ...snapshot.reserveUsd.evidence,
+        ...snapshot.poolAddress.evidence,
+      ],
     }))
     .filter((point) => Number.isFinite(point.time) && point.value >= 0)
     .sort((left, right) => left.time - right.time);
 }
 
-function valuesForLiquidities(snapshots: LiquiditySnapshot[]): TimedValue[] {
-  return snapshots
-    .map((snapshot) => ({
-      time: Date.parse(snapshot.ts.value),
-      value: snapshot.reserveUsd.value,
-      evidence: [...snapshot.ts.evidence, ...snapshot.reserveUsd.evidence],
-    }))
-    .filter((point) => Number.isFinite(point.time) && point.value >= 0)
+function membersFromSnapshot(snapshot: ConcentrationSnapshot): ConcentrationMember[] | undefined {
+  if (snapshot.members) return snapshot.members.value;
+  const raw = snapshot.top10Pct.evidence[0]?.rawValue;
+  if (!Array.isArray(raw)) return undefined;
+  const excludedLabels = new Set(snapshot.excludedLabels.value.map((label) => label.toLocaleLowerCase()));
+  const members: ConcentrationMember[] = [];
+  for (const candidate of raw) {
+    if (typeof candidate !== "object" || candidate === null) continue;
+    const record = candidate as Record<string, unknown>;
+    const address = record.address;
+    const rank = record.rank;
+    const label = record.label;
+    const percentage = Number(record.percentage);
+    if (
+      typeof address !== "string" ||
+      typeof rank !== "number" ||
+      !Number.isInteger(rank) ||
+      typeof label !== "string" && label !== null ||
+      !Number.isFinite(percentage)
+    ) continue;
+    if (typeof label === "string" && excludedLabels.has(label.toLocaleLowerCase())) continue;
+    members.push({ address, rank, percentage });
+  }
+  return members.sort((left, right) => left.rank - right.rank);
+}
+
+interface ConcentrationSeries {
+  points: TimedValue[];
+  latestComplete: boolean;
+}
+
+function concentrationSeries(
+  snapshots: ConcentrationSnapshot[],
+  windowStart: number,
+): ConcentrationSeries {
+  const ordered = snapshots
+    .map((snapshot) => ({ snapshot, time: Date.parse(snapshot.ts.value) }))
+    .filter((item) => Number.isFinite(item.time))
     .sort((left, right) => left.time - right.time);
+  const inWindow = ordered.filter((item) => item.time >= windowStart);
+  const latest = inWindow.at(-1);
+  if (inWindow.length === 0 || !latest) return { points: [], latestComplete: false };
+
+  const members = inWindow.map((item) => membersFromSnapshot(item.snapshot));
+  if (members.every((item) => item === undefined)) {
+    return {
+      points: inWindow.map(({ snapshot, time }) => ({
+        time,
+        value: snapshot.top10Pct.value,
+        evidence: [
+          ...snapshot.ts.evidence,
+          ...snapshot.top10Pct.evidence,
+        ],
+      })),
+      latestComplete: true,
+    };
+  }
+
+  const cohort = (members[0] ?? []).slice(0, 10);
+  if (cohort.length !== 10) return { points: [], latestComplete: false };
+  const cohortAddresses = cohort.map((member) => member.address);
+  const points: TimedValue[] = [];
+  for (let index = 0; index < inWindow.length; index += 1) {
+    const item = inWindow[index]!;
+    const sampleMembers = members[index];
+    if (!sampleMembers) continue;
+    const byAddress = new Map(sampleMembers.map((member) => [member.address, member]));
+    const cohortMembers = cohortAddresses.map((address) => byAddress.get(address));
+    if (cohortMembers.some((member) => member === undefined)) continue;
+    points.push({
+      time: item.time,
+      value: cohortMembers.reduce((sum, member) => sum + (member?.percentage ?? 0), 0),
+      evidence: [
+        ...item.snapshot.ts.evidence,
+        ...(item.snapshot.members?.evidence ?? item.snapshot.top10Pct.evidence),
+      ],
+    });
+  }
+  return {
+    points,
+    latestComplete: points.at(-1)?.time === latest.time,
+  };
 }
 
 function atOrBefore(points: TimedValue[], time: number, maximumGapMs: number): TimedValue | undefined {
@@ -191,24 +275,35 @@ export function evaluateRisk(
   evaluatedAt = new Date().toISOString(),
 ): RiskReport {
   const holders = valuesForHolders(input.holderSnapshots);
-  const concentrations = valuesForConcentrations(input.concentrationSnapshots);
+  const concentrationSnapshots = input.concentrationSnapshots
+    .filter((snapshot) => Number.isFinite(Date.parse(snapshot.ts.value)))
+    .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
   const liquidities = valuesForLiquidities(input.liquiditySnapshots);
+  const latestLiquiditySnapshot = [...input.liquiditySnapshots]
+    .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value))
+    .at(-1);
   const latestHolder = holders.at(-1);
-  const latestConcentration = concentrations.at(-1);
+  const latestRawConcentration = concentrationSnapshots.at(-1);
   const latestLiquidity = liquidities.at(-1);
   const firstHolder = holders[0];
-  const firstConcentration = concentrations[0];
   const firstLiquidity = liquidities[0];
   const windowStart = (latestHolder?.time ?? Date.parse(evaluatedAt)) -
     policy.comparisonWindowHours * HOUR_MS;
   const holderWindow = holders.filter((point) => point.time >= windowStart);
-  const pointWindowStart = (latestConcentration?.time ?? Date.parse(evaluatedAt)) -
+  const pointWindowStart = (latestRawConcentration
+    ? Date.parse(latestRawConcentration.ts.value)
+    : Date.parse(evaluatedAt)) -
     policy.comparisonWindowHours * HOUR_MS;
-  const concentrationWindow = concentrations.filter((point) => point.time >= pointWindowStart);
+  const concentrationResult = concentrationSeries(input.concentrationSnapshots, pointWindowStart);
+  const concentrations = concentrationResult.points;
+  const latestConcentration = concentrationResult.latestComplete
+    ? concentrations.at(-1)
+    : undefined;
+  const firstConcentration = concentrations[0];
   const liquidityWindowStart = (latestLiquidity?.time ?? Date.parse(evaluatedAt)) -
     policy.comparisonWindowHours * HOUR_MS;
   const liquidityWindow = liquidities.filter((point) => point.time >= liquidityWindowStart);
-  const oldestConcentration = concentrationWindow[0];
+  const oldestConcentration = concentrations[0];
   const oldestLiquidity = liquidityWindow[0];
 
   const asOf24 = latestHolder && atOrBefore(
@@ -240,14 +335,19 @@ export function evaluateRisk(
     ? ((latestHolder?.time ?? 0) - (firstHolder?.time ?? 0)) / HOUR_MS
     : 0;
   const concentrationSpanHours = concentrations.length > 1
-    ? ((latestConcentration?.time ?? 0) - (firstConcentration?.time ?? 0)) / HOUR_MS
+    ? ((concentrations.at(-1)?.time ?? 0) - (concentrations[0]?.time ?? 0)) / HOUR_MS
+    : 0;
+  const concentrationHistoryHours = concentrationSnapshots.length > 1
+    ? Math.max(0, (
+      Date.parse(concentrationSnapshots.at(-1)!.ts.value) -
+      Date.parse(concentrationSnapshots[0]!.ts.value)
+    ) / HOUR_MS)
     : 0;
   const liquiditySpanHours = liquidities.length > 1
     ? ((latestLiquidity?.time ?? 0) - (firstLiquidity?.time ?? 0)) / HOUR_MS
     : 0;
   const pointSpanHours = Math.min(concentrationSpanHours, liquiditySpanHours);
   const holderHistoryHours = Math.max(0, holderSpanHours);
-  const concentrationHistoryHours = Math.max(0, concentrationSpanHours);
   const liquidityHistoryHours = Math.max(0, liquiditySpanHours);
 
   const coverageEvidence = dedupeEvidence([
@@ -259,6 +359,13 @@ export function evaluateRisk(
     ...(latestConcentration?.evidence ?? []),
     ...(firstLiquidity?.evidence ?? []),
     ...(latestLiquidity?.evidence ?? []),
+    ...(latestRawConcentration
+      ? [
+        ...latestRawConcentration.ts.evidence,
+        ...latestRawConcentration.top10Pct.evidence,
+        ...(latestRawConcentration.members?.evidence ?? []),
+      ]
+      : []),
     ...(holders.length === 0
       ? [evidenceFor(
         { endpoint: "internal:risk-engine", paramsWithoutKey: {}, fetchedAt: evaluatedAt },
@@ -266,7 +373,7 @@ export function evaluateRisk(
         "/input/holderSnapshots",
       )]
       : []),
-    ...(concentrations.length === 0
+    ...(concentrationSnapshots.length === 0
       ? [evidenceFor(
         { endpoint: "internal:risk-engine", paramsWithoutKey: {}, fetchedAt: evaluatedAt },
         [],
@@ -326,8 +433,11 @@ export function evaluateRisk(
           "/minimumPointHistoryHours",
           evaluatedAt,
         ),
-        sufficient: concentrations.length >= policy.minimumPointSnapshots &&
-          concentrationHistoryHours >= policy.minimumPointHistoryHours,
+        sufficient: concentrationSnapshots.length >= policy.minimumPointSnapshots &&
+          concentrationHistoryHours >= policy.minimumPointHistoryHours &&
+          concentrations.length >= policy.minimumPointSnapshots &&
+          concentrationSpanHours >= policy.minimumPointHistoryHours &&
+          concentrationResult.latestComplete,
       },
       liquidityDecay: {
         hours: measured(liquidityHistoryHours, coverageEvidence),
@@ -354,20 +464,60 @@ export function evaluateRisk(
   };
 
   if (holders.length < 2 || holderSpanHours < policy.minimumHolderHistoryHours) {
-    coverage.reasons.push("Holder chart does not cover the required history");
+    coverage.reasons.push(
+      `Holder history is ${holderHistoryHours.toFixed(1)}h; ` +
+      `${policy.minimumHolderHistoryHours}h is required`,
+    );
   }
   if (!asOf24 || change24h === undefined) {
-    coverage.reasons.push("No holder-count sample within the configured 24-hour anchor gap");
+    coverage.reasons.push(
+      `No holder sample within ${policy.maximumHolderAnchorGapHours}h of the 24-hour comparison point`,
+    );
   }
   if (!asOf72 || change72h === undefined) {
-    coverage.reasons.push("No holder-count sample within the configured 72-hour anchor gap");
+    coverage.reasons.push(
+      `No holder sample within ${policy.maximumHolderAnchorGapHours}h of the 72-hour comparison point`,
+    );
   }
   if (
-    concentrations.length < policy.minimumPointSnapshots ||
-    liquidities.length < policy.minimumPointSnapshots ||
-    pointSpanHours < policy.minimumPointHistoryHours
+    concentrationSnapshots.length < policy.minimumPointSnapshots
   ) {
-    coverage.reasons.push("Concentration and liquidity snapshots lack the required history");
+    coverage.reasons.push(
+      `Concentration needs ${policy.minimumPointSnapshots} snapshots; found ${concentrationSnapshots.length}`,
+    );
+  }
+  if (concentrationHistoryHours < policy.minimumPointHistoryHours) {
+    coverage.reasons.push(
+      `Concentration history is ${concentrationHistoryHours.toFixed(1)}h; ` +
+      `${policy.minimumPointHistoryHours}h is required`,
+    );
+  }
+  if (concentrations.length < policy.minimumPointSnapshots) {
+    coverage.reasons.push(
+      `Comparable concentration samples need the same 10 holders; found ${concentrations.length}`,
+    );
+  }
+  if (concentrationSpanHours < policy.minimumPointHistoryHours) {
+    coverage.reasons.push(
+      `Comparable concentration history is ${concentrationSpanHours.toFixed(1)}h; ` +
+      `${policy.minimumPointHistoryHours}h is required`,
+    );
+  }
+  if (!concentrationResult.latestComplete && concentrationSnapshots.length > 0) {
+    coverage.reasons.push(
+      "Latest top-holder response is missing one or more holders from the comparison cohort",
+    );
+  }
+  if (liquidities.length < policy.minimumPointSnapshots) {
+    coverage.reasons.push(
+      `Liquidity needs ${policy.minimumPointSnapshots} snapshots for the pinned pool; found ${liquidities.length}`,
+    );
+  }
+  if (liquidityHistoryHours < policy.minimumPointHistoryHours) {
+    coverage.reasons.push(
+      `Pinned-pool liquidity history is ${liquidityHistoryHours.toFixed(1)}h; ` +
+      `${policy.minimumPointHistoryHours}h is required`,
+    );
   }
   coverage.sufficient = coverage.reasons.length === 0 &&
     concentrationChange !== undefined && liquidityChange !== undefined && slope !== undefined;
@@ -437,6 +587,7 @@ export function evaluateRisk(
   const liquidityDecay = {
     firstPoint: toRiskPoint(oldestLiquidity),
     lastPoint: toRiskPoint(latestLiquidity),
+    poolAddress: latestLiquiditySnapshot?.poolAddress ?? null,
     changeReservePct: liquidityChange === undefined
       ? null
       : measured(liquidityChange, liquidityEvidence),

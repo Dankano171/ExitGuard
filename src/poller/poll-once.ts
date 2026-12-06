@@ -14,10 +14,16 @@ import { PollerStateStore } from "./state-store.js";
 const NETWORK = "solana";
 const HOLDER_LIMIT = "40";
 
+const TOP_POOL_PAGE_SIZE = 20;
+const MAX_TOP_POOL_PAGES = 10;
+
 const poolListSchema = z.object({
   data: z.array(z.object({
-    attributes: z.object({ address: z.string().min(1) }),
-  })).min(1),
+    attributes: z.object({
+      address: z.string().min(1),
+      reserve_in_usd: z.string().regex(/^(?:\d+\.?\d*|\.\d+)$/),
+    }).passthrough(),
+  }).passthrough()),
 });
 
 export interface PollOnceResult {
@@ -126,9 +132,33 @@ export async function runPollOnce(options: PollOnceOptions): Promise<PollOnceRes
     const poolsEndpoint = `${tokenEndpoint}/pools`;
     let discoveredPoolAddress: string | undefined;
     try {
-      const pools = await request(client, poolsEndpoint, { page: "1" });
-      discoveredPoolAddress = poolListSchema.parse(pools.body).data[0]?.attributes.address;
-      if (!discoveredPoolAddress) throw new Error("CoinGecko top-pools response contained no pool address");
+      const candidates: Array<{ address: string; reserveUsd: number }> = [];
+      let exhausted = false;
+      for (let page = 1; page <= MAX_TOP_POOL_PAGES; page += 1) {
+        const pools = await request(client, poolsEndpoint, { page: String(page) });
+        const result = poolListSchema.parse(pools.body).data;
+        candidates.push(...result.map(({ attributes }) => ({
+          address: attributes.address,
+          reserveUsd: Number(attributes.reserve_in_usd),
+        })));
+        if (result.length < TOP_POOL_PAGE_SIZE) {
+          exhausted = true;
+          break;
+        }
+      }
+      if (!exhausted) {
+        throw new Error(
+          `Top-pool search reached ${MAX_TOP_POOL_PAGES} pages without confirming the final page`,
+        );
+      }
+      discoveredPoolAddress = candidates
+        .filter((candidate) => Number.isFinite(candidate.reserveUsd))
+        .sort((left, right) =>
+          right.reserveUsd - left.reserveUsd || left.address.localeCompare(right.address),
+        )[0]?.address;
+      if (!discoveredPoolAddress) {
+        throw new Error("CoinGecko top-pools response contained no pool with a valid reserve");
+      }
     } catch (error) {
       errors.push(`${poolsEndpoint}: ${errorText(error)}`);
     }
@@ -150,6 +180,9 @@ export async function runPollOnce(options: PollOnceOptions): Promise<PollOnceRes
         paramsWithoutKey: params,
         fetchedAt: response.fetchedAt,
       });
+      if (newLiquidity.poolAddress.value !== poolAddress) {
+        throw new Error("CoinGecko pool details address did not match the pinned pool request");
+      }
     } catch (error) {
       errors.push(`${poolEndpoint}: ${errorText(error)}`);
     }

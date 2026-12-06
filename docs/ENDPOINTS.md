@@ -16,7 +16,7 @@ The base URL is configured by `COINGECKO_BASE_URL`. All paths below are relative
 |---|---|---|---|
 | Top holders | `GET /onchain/networks/solana/tokens/{address}/top_holders?holders=40` | `data.attributes.last_updated_at`; `holders[].rank`, `address`, `amount`, `percentage`, `value`, `label` | HTTP 200; live key access **VERIFIED**. Check requests the documented Solana maximum of 40 to allow label exclusions before computing top 10. Reference says Analyst plan and above. |
 | Holder history | `GET /onchain/networks/solana/tokens/{token_address}/holders_chart?days=7` | `data.attributes.token_holders_list` (`[timestamp, holder_count]` pairs); `meta.token.name`, `symbol`, `address` | HTTP 200; live key access **VERIFIED**. Reference says Analyst plan and above. |
-| Top-pool discovery | `GET /onchain/networks/solana/tokens/{token_address}/pools?page=1` | `data[].attributes.address`, `name`, `reserve_in_usd`, `volume_usd` | HTTP 200; used to choose the pool for the next two calls. |
+| Top-pool discovery | `GET /onchain/networks/solana/tokens/{token_address}/pools?page={1..10}` | `data[].attributes.address`, `name`, `reserve_in_usd`, `volume_usd` | Official docs say results are ranked by a combination of liquidity and 24-hour volume, with up to 20 pools per page. Poller scans pages until a short/empty page (maximum 10 pages), selects the greatest `reserve_in_usd` among discovered pools, and pins that address in poller state. |
 | Pool details / liquidity | `GET /onchain/networks/solana/pools/{address}?include_composition=true` | `data.attributes.address`, `name`, `reserve_in_usd`, `base_token_balance`, `quote_token_balance`, `base_token_liquidity_usd`, `quote_token_liquidity_usd` | HTTP 200. |
 | Pool OHLCV (minute) | `GET /onchain/networks/solana/pools/{pool_address}/ohlcv/minute?aggregate=1&limit=100` | `data.attributes.ohlcv_list` (`[timestamp, open, high, low, close, volume]`); `meta.base`, `meta.quote` | HTTP 200. |
 | Onchain token price | `GET /onchain/simple/networks/solana/token_price/{addresses}` | `data.attributes.token_prices`; optionally `market_cap_usd`, `h24_volume_usd`, `h24_price_change_percentage`, `total_reserve_in_usd`, `last_trade_timestamp` | HTTP 200. |
@@ -27,6 +27,10 @@ The base URL is configured by `COINGECKO_BASE_URL`. All paths below are relative
 ## Candidate discovery endpoints
 
 The `npm run candidates` command uses at most 13 REST requests: one pool listing and up to six each of token-info and holders-chart requests. The client enforces a 14-request cap, below the requested 15-request ceiling. The listing returns up to 20 pools per page and the command reads only page 1 sorted by descending 24-hour volume. The printed list is limited to six complete, unique candidates so the holder-count and history lookups stay within budget.
+
+The poller uses a different, first-sight pool selection rule: the official Top Pools by Token Address endpoint ranks by combined liquidity and volume, so it scans up to ten pages and selects the pool with the highest returned `reserve_in_usd`. It persists that pool address and requests that same pool for subsequent liquidity snapshots. Results still cannot establish a global maximum if all ten pages contain 20 pools; in that case discovery fails closed rather than pinning an unconfirmed pool.
+
+Concentration drift compares the ten eligible wallet addresses selected at the beginning of the comparison window with those same wallet addresses in later snapshots. LP-labelled holders are excluded before defining the cohort. A poll that omits any cohort member is not treated as a comparable concentration sample.
 
 | Purpose | Exact path and parameters | Documented fields | Key access / result |
 |---|---|---|---|
