@@ -1,5 +1,6 @@
 import "dotenv/config";
 
+import { writeFile } from "node:fs/promises";
 import { CoinGeckoClient, configFromEnv } from "../src/coingecko/client.js";
 import { findCandidates } from "../src/candidates/candidates.js";
 
@@ -17,12 +18,33 @@ function compactEvidence(
 }
 
 async function main(): Promise<void> {
+  const debug = process.argv.includes("--debug");
+  let savedPoolsResponse = false;
   const client = new CoinGeckoClient({
     ...configFromEnv(),
     maxRequests: 9,
     maxRetries: 0,
     cacheTtlMs: 60_000,
-    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    logger: {
+      info: (message) => { if (!debug) return; console.info(message); },
+      warn: (message) => { if (!debug) return; console.warn(message); },
+      error: (message) => { if (!debug) return; console.error(message); },
+    },
+    ...(debug
+      ? {
+        onResponse: async ({ path, status, contentType, bodyPreview, rawBody }) => {
+          console.info(
+            `[debug] ${path} HTTP ${status} content-type=${contentType ?? "(missing)"} ` +
+            `body=${JSON.stringify(bodyPreview)}`,
+          );
+          if (path === "/onchain/pools/megafilter" && !savedPoolsResponse) {
+            await writeFile("fixtures/candidates-pools-response.json", rawBody, "utf8");
+            savedPoolsResponse = true;
+            console.info("[debug] saved fixtures/candidates-pools-response.json");
+          }
+        },
+      }
+      : {}),
   });
   const result = await findCandidates(client, { maxCandidates: 8 });
 

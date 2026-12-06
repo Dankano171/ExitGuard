@@ -9,6 +9,13 @@ export interface CoinGeckoConfig {
   fetchImpl?: typeof fetch;
   logger?: Pick<Console, "info" | "warn" | "error">;
   onRequest?: () => void | Promise<void>;
+  onResponse?: (response: {
+    path: string;
+    status: number;
+    contentType: string | null;
+    bodyPreview: string;
+    rawBody: string;
+  }) => void | Promise<void>;
 }
 
 export interface CoinGeckoResult {
@@ -16,6 +23,7 @@ export interface CoinGeckoResult {
   ok: boolean;
   headers: Record<string, string>;
   body: unknown;
+  rawBody: string;
 }
 
 interface CacheEntry {
@@ -100,13 +108,25 @@ export class CoinGeckoClient {
         throw new Error(`CoinGecko network request failed: ${safeReason}`);
       }
 
-      const bodyText = this.sanitize(await response.text());
+      const bodyText = this.sanitizeBody(await response.text());
       const result: CoinGeckoResult = {
         status: response.status,
         ok: response.ok,
         headers: this.responseHeaders(response.headers),
         body: this.parseBody(bodyText),
+        rawBody: bodyText,
       };
+      const basePath = new URL(this.baseUrl).pathname.replace(/\/+$/, "");
+      const endpointPath = basePath && url.pathname.startsWith(`${basePath}/`)
+        ? url.pathname.slice(basePath.length)
+        : url.pathname;
+      await this.config.onResponse?.({
+        path: endpointPath,
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        bodyPreview: bodyText.slice(0, 300),
+        rawBody: bodyText,
+      });
 
       if (
         (response.status === 429 || response.status >= 500) &&
@@ -162,6 +182,16 @@ export class CoinGeckoClient {
       .split(this.config.apiKey).join("[REDACTED]")
       .split(this.baseUrl).join("[REDACTED_URL]")
       .replace(/https?:\/\/\S+/gi, "[REDACTED_URL]");
+  }
+
+  private sanitizeBody(value: string): string {
+    return value
+      .split(this.config.apiKey).join("[REDACTED]")
+      .split(this.baseUrl).join("[REDACTED_URL]")
+      .replace(
+        /([?&](?:x_cg_pro_api_key|x_cg_demo_api_key|api_key|apikey|key|token)=)[^&#"\\\s]*/gi,
+        "$1[REDACTED]",
+      );
   }
 
   private safeLog(level: "info" | "warn" | "error", message: string): void {

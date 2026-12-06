@@ -89,4 +89,42 @@ describe("CoinGeckoClient", () => {
         .join("\n"),
     ).not.toContain(apiKey);
   });
+
+  it("preserves JSON URLs while redacting keys and reports safe response debug data", async () => {
+    const onResponse = vi.fn();
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          image_url: "https://assets.example.test/token.png",
+          echoed: apiKey,
+          padding: "x".repeat(400),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const client = new CoinGeckoClient({
+      baseUrl: "https://example.test/api/v3",
+      apiKey,
+      keyHeader: "x-cg-pro-api-key",
+      maxRequests: 1,
+      maxRetries: 0,
+      fetchImpl,
+      onResponse,
+    });
+
+    const result = await client.get("/onchain/pools/megafilter");
+
+    expect(result.body).toEqual({
+      image_url: "https://assets.example.test/token.png",
+      echoed: "[REDACTED]",
+      padding: "x".repeat(400),
+    });
+    expect(onResponse).toHaveBeenCalledWith(expect.objectContaining({
+      path: "/onchain/pools/megafilter",
+      status: 200,
+      contentType: "application/json",
+    }));
+    expect(onResponse.mock.calls[0]?.[0].bodyPreview).toHaveLength(300);
+    expect(JSON.stringify(onResponse.mock.calls)).not.toContain(apiKey);
+  });
 });

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { CoinGeckoClient } from "../src/coingecko/client.js";
 import { candidateQuery, findCandidates } from "../src/candidates/candidates.js";
@@ -67,6 +68,52 @@ function createClient(poolEntries: ReturnType<typeof makePool>[]) {
 }
 
 describe("candidate discovery", () => {
+  it("parses the captured live pool response fixture", async () => {
+    const rawFixture = readFileSync(
+      new URL("../fixtures/candidates-pools-response.json", import.meta.url),
+      "utf8",
+    );
+    const fixture: unknown = JSON.parse(rawFixture);
+    const calls: URL[] = [];
+    const client = new CoinGeckoClient({
+      baseUrl: "https://api.example.test/api/v3",
+      apiKey: "test-secret",
+      keyHeader: "x-test-key",
+      maxRequests: 9,
+      maxRetries: 0,
+      fetchImpl: vi.fn(async (input: URL | RequestInfo) => {
+        const url = new URL(input.toString());
+        calls.push(url);
+        if (url.pathname.endsWith("/pools/megafilter")) {
+          return new Response(rawFixture, { status: 200 });
+        }
+        const address = decodeURIComponent(url.pathname.split("/").at(-2) ?? "");
+        return new Response(JSON.stringify({
+          data: { attributes: { address, symbol: "FIXTURE", holders: { count: 100 } } },
+        }), { status: 200 });
+      }) as typeof fetch,
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    });
+
+    expect(fixture).toMatchObject({
+      data: expect.arrayContaining([
+        expect.objectContaining({ type: "pool" }),
+      ]),
+      included: expect.arrayContaining([
+        expect.objectContaining({ type: "token" }),
+      ]),
+    });
+
+    const result = await findCandidates(client, {
+      now: Date.parse("2026-12-06T00:00:00.000Z"),
+    });
+
+    expect(result.candidates.length).toBeGreaterThan(0);
+    expect(result.candidates.length).toBeLessThanOrEqual(8);
+    expect(result.candidates.every((candidate) => candidate.holderCount === 100)).toBe(true);
+    expect(calls.length).toBeLessThan(10);
+  });
+
   it("uses documented filters and stays below ten requests while excluding missing holder data", async () => {
     const entries = Array.from({ length: 10 }, (_, index) => makePool(index));
     const { client, calls } = createClient(entries);
