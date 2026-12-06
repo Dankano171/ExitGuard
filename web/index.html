@@ -3,38 +3,46 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="ExitGuard monitors Solana token positions for structural slow-rug signals.">
+    <meta name="description" content="ExitGuard monitors Solana tokens for structural slow-rug signals.">
     <title>ExitGuard — Solana risk monitor</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23087c62'/%3E%3Cpath d='M18 14h30v9H28v8h17v9H28v10H18z' fill='white'/%3E%3C/svg%3E">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230D1117'/%3E%3Cpath d='M16 12h34v9H26v8h21v9H26v14H16z' fill='%2300FF88'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="styles.css">
     <script defer src="data.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="#top" aria-label="ExitGuard home"><span class="brand-mark">E</span>ExitGuard</a>
-      <p class="pitch">See structural risk before the exit gets crowded.</p>
-      <p class="attribution">Data provided by <a href="https://www.coingecko.com/" target="_blank" rel="noreferrer">CoinGecko / GeckoTerminal</a></p>
+    <header class="site-header" id="top">
+      <a class="brand" href="#top" aria-label="ExitGuard home"><span class="brand-mark">E</span><span>EXITGUARD</span></a>
+      <p class="pitch">Structural risk signals for Solana token positions.</p>
     </header>
 
-    <main id="top">
-      <section class="intro">
-        <p class="eyebrow">SOLANA POSITION MONITOR</p>
+    <section class="status-bar" aria-label="Export status">
+      <div><span class="status-label">LAST EXPORT</span><time id="status-exported" class="mono">Unavailable</time></div>
+      <div><span class="status-label">DATA AGE</span><span id="status-age" class="mono">Unavailable</span></div>
+      <div><span class="status-label">TOKENS WATCHED</span><span id="status-tokens" class="mono">0</span></div>
+      <div id="request-count-wrap" hidden><span class="status-label">CUMULATIVE REQUESTS</span><span id="status-requests" class="mono"></span></div>
+      <span id="stale-flag" class="stale-flag" hidden>STALE</span>
+    </section>
+
+    <main>
+      <section class="dashboard-intro">
+        <p class="eyebrow">POSITION MONITOR / LIVE SNAPSHOT</p>
         <h1>Signals over noise.</h1>
-        <p>Deterministic monitoring of holder trends, concentration drift, and pool liquidity. Price alone never triggers an exit.</p>
+        <p>Deterministic holder, concentration, and pinned-pool liquidity monitoring. Price alone never triggers an exit.</p>
       </section>
 
       <section aria-labelledby="live-title" class="section">
+        <!-- TODO: Add CoinGecko brand assets only after brand-guideline review; the current attribution is text-only. -->
         <div class="section-heading">
-          <div><p class="eyebrow">CURRENT WATCHLIST</p><h2 id="live-title">Live status</h2></div>
-          <span id="export-meta" class="source-note">Live cards show the latest local snapshot export.</span>
+          <div><p class="eyebrow">WATCHLIST</p><h2 id="live-title">Risk dashboard</h2></div>
+          <span id="export-meta" class="source-note">Snapshot view</span>
         </div>
         <div id="live-cards" class="card-grid" aria-live="polite"></div>
       </section>
 
       <section aria-labelledby="replay-title" class="section replay-section">
         <div class="section-heading">
-          <div><p class="eyebrow">TIME-COMPRESSED WALKTHROUGH</p><h2 id="replay-title">Replay player</h2></div>
+          <div><p class="eyebrow">TIME-COMPRESSED WALKTHROUGH</p><h2 id="replay-title">Scenario replay</h2></div>
           <span class="badge synthetic">SYNTHETIC</span>
         </div>
         <div class="replay-controls">
@@ -45,8 +53,11 @@
           </select>
           <button id="play-button" type="button">Play</button>
         </div>
-        <label class="sr-only" for="timeline-slider">Replay timeline position</label>
-        <input id="timeline-slider" class="timeline-slider" type="range" min="0" max="0" value="0">
+        <div class="master-scrubber">
+          <label for="timeline-slider">MASTER SCRUBBER <span id="scrubber-position" class="mono"></span></label>
+          <input id="timeline-slider" class="timeline-slider" type="range" min="0" max="0" value="0">
+        </div>
+        <div id="replay-chart" class="replay-chart" aria-live="polite"></div>
         <div id="replay-view" class="replay-card"></div>
         <div id="timeline-list" class="timeline-list"></div>
       </section>
@@ -56,23 +67,37 @@
           <div><p class="eyebrow">NO TRANSACTION SENT</p><h2 id="executor-title">Executor preview</h2></div>
           <div class="badge-stack"><span class="badge synthetic">SYNTHETIC</span><span class="badge dry-run">DRY-RUN</span></div>
         </div>
-        <p class="section-copy">A mocked quote is checked against the safety gates for the replay EXIT. Live execution remains disabled.</p>
+        <p class="section-copy">A mocked quote is checked against the safety gates for the selected replay point. Every displayed amount and gate result is SYNTHETIC; live execution remains locked.</p>
         <ul id="gate-list" class="gate-list"></ul>
+        <details class="dry-run-terminal">
+          <summary><span class="badge synthetic">SYNTHETIC DRY-RUN</span> Terminal gate trace</summary>
+          <pre id="dry-run-log" class="terminal-output" aria-live="polite"></pre>
+        </details>
       </section>
 
       <section class="section info-grid">
         <article class="info-panel">
           <p class="eyebrow">METHOD</p><h2>How it works</h2>
-          <p>ExitGuard compares holder counts over time, tracks the top-holder share, and measures pool reserve changes. Signals are combined by a deterministic policy; at least two structural factors must breach with enough history before EXIT.</p>
+          <p>ExitGuard compares holder counts over time, tracks the same top-holder cohort, and measures reserve changes for a pinned pool. Factors without sufficient or comparable history are UNAVAILABLE and are excluded from breach counting.</p>
+          <p>At least two factors must be available to decide: two breaches mean EXIT, one means WATCH, and none means SAFE. Fewer than two available factors means INSUFFICIENT DATA. Price alone never triggers an exit.</p>
           <p>Replays use labelled synthetic scenarios. Live status is produced from locally exported snapshots.</p>
         </article>
         <article class="info-panel safety">
           <p class="eyebrow">GUARDRAILS</p><h2>Safety model</h2>
-          <p>Dry-run is the default. A live exit requires explicit configuration and must pass trade-size, impact, slippage, cooldown, daily-trade, and STOP-file checks. This demo never connects to a wallet or sends a transaction.</p>
+          <p>Dry-run is the default. UNAVAILABLE factors are not treated as breaches; when fewer than two structural factors are available, the engine reports INSUFFICIENT DATA. This demo never connects to a wallet or sends a transaction.</p>
           <p class="notice">Not financial advice. Hackathon prototype; signals may be delayed, incomplete, or wrong.</p>
         </article>
       </section>
     </main>
-    <footer><span>ExitGuard</span><a href="https://www.coingecko.com/" target="_blank" rel="noreferrer">Data provided by CoinGecko / GeckoTerminal</a></footer>
+
+    <dialog id="evidence-drawer" class="evidence-drawer" aria-labelledby="evidence-title">
+      <div class="drawer-header">
+        <div><p id="evidence-eyebrow" class="eyebrow">DERIVED DATA TRACE</p><h2 id="evidence-title">Evidence</h2></div>
+        <button id="evidence-close" class="icon-button" type="button" aria-label="Close evidence drawer">Close</button>
+      </div>
+      <div id="evidence-content" class="drawer-content"></div>
+    </dialog>
+
+    <footer><span>ExitGuard · deterministic monitoring</span></footer>
   </body>
 </html>
