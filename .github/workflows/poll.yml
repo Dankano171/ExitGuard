@@ -2,7 +2,7 @@ name: CoinGecko poll
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -76,11 +76,3 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload poll state
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: exitguard-state-${{ github.run_id }}
-          path: .exitguard
-          retention-days: 14
-          if-no-files-found: ignore
