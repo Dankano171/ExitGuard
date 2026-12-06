@@ -180,16 +180,19 @@ h3 { margin: .25rem 0; font-size: 1.05rem; }
 .replay-zero-line { stroke: var(--line); stroke-width: 1; }
 .replay-threshold-line { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 6 5; }
 .replay-area { opacity: .14; }
-.replay-series-line { fill: none; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-.replay-series-line { stroke-width: 3.5; }
+.replay-area { stroke: none; fill-rule: nonzero; }
+.replay-series-line { fill: none; stroke-width: 3.5; vector-effect: non-scaling-stroke; filter: none; }
 .replay-exit-evidence-pulse { animation: exit-pill-pulse 1.2s ease-in-out 1; }
 .replay-chart.exit-flash { animation: chart-red-flash .35s ease-out 1; }
 .replay-skeleton { height: 180px; }
 .skeleton-card { min-height: 180px; border: 1px solid var(--line); border-radius: .65rem; background: linear-gradient(100deg, var(--surface) 20%, var(--surface-raised) 40%, var(--surface) 60%); background-size: 220% 100%; }
 .replay-tooltip { position: absolute; z-index: 8; max-width: 210px; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow); padding: .45rem .55rem; font: .68rem/1.45 var(--numbers); font-variant-numeric: tabular-nums; pointer-events: none; }
-.replay-lane.holder .replay-series-line, .replay-lane.holder .replay-area { stroke: var(--data); fill: var(--data); }
-.replay-lane.concentration .replay-series-line, .replay-lane.concentration .replay-area { stroke: var(--watch); fill: var(--watch); }
-.replay-lane.liquidity .replay-series-line, .replay-lane.liquidity .replay-area { stroke: var(--safe); fill: var(--safe); }
+.replay-lane.holder .replay-area { fill: var(--data); }
+.replay-lane.holder .replay-series-line { stroke: var(--data); }
+.replay-lane.concentration .replay-area { fill: var(--watch); }
+.replay-lane.concentration .replay-series-line { stroke: var(--watch); }
+.replay-lane.liquidity .replay-area { fill: var(--safe); }
+.replay-lane.liquidity .replay-series-line { stroke: var(--safe); }
 .replay-selected-dot { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
 .replay-exit-marker { stroke: var(--danger); stroke-width: 2.5; }
 .replay-exit-tag-bg { fill: var(--surface); stroke: var(--danger); stroke-width: 1; }

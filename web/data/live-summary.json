@@ -1,6 +1,6 @@
 {
   "status": "live-data",
-  "exportedAt": "2026-12-06T19:30:27.274Z",
+  "exportedAt": "2026-12-06T19:55:34.119Z",
   "dataAsOf": "2026-12-06T05:26:38.019Z",
   "tokensWatched": 4,
   "lastPoll": {
@@ -11,7 +11,7 @@
   "tokens": [
     {
       "tokenAddress": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
-      "evaluatedAt": "2026-12-06T19:30:27.274Z",
+      "evaluatedAt": "2026-12-06T19:55:34.119Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 152.527035,
@@ -184,7 +184,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -192,7 +192,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -289,7 +289,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -396,7 +396,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -1401,7 +1401,7 @@
     },
     {
       "tokenAddress": "Bn9oW3GVKQdgNJG5w5P53dbuZfUtAehwFAniZYry68T8",
-      "evaluatedAt": "2026-12-06T19:30:27.274Z",
+      "evaluatedAt": "2026-12-06T19:55:34.119Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 161.43535416666666,
@@ -1574,7 +1574,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -1582,7 +1582,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -1679,7 +1679,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -1786,7 +1786,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -2791,7 +2791,7 @@
     },
     {
       "tokenAddress": "PgFtGGquvnv2zEkjG2N2QPvBTBrafuExGYEqahRpump",
-      "evaluatedAt": "2026-12-06T19:30:27.274Z",
+      "evaluatedAt": "2026-12-06T19:55:34.119Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 169.99205833333335,
@@ -2966,7 +2966,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -2974,7 +2974,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -3051,7 +3051,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -3158,7 +3158,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -4163,7 +4163,7 @@
     },
     {
       "tokenAddress": "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
-      "evaluatedAt": "2026-12-06T19:30:27.274Z",
+      "evaluatedAt": "2026-12-06T19:55:34.119Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 150.95522666666668,
@@ -4336,7 +4336,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -4344,7 +4344,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -4441,7 +4441,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -4548,7 +4548,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T19:30:27.274Z",
+              "timestamp": "2026-12-06T19:55:34.119Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."

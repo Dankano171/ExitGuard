@@ -405,6 +405,16 @@
     ];
   }
 
+  function shortReplayDate(timestamp) {
+    const date = new Date(timestamp);
+    if (!Number.isFinite(date.getTime())) return timestamp;
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "2-digit",
+      timeZone: "UTC",
+    }).format(date).replace(",", "");
+  }
+
   function renderAreaChart(scenario, selectedIndex) {
     const timeline = scenario.timeline;
     const width = 360;
@@ -445,8 +455,13 @@
       const linePath = samples.map((sample, index) =>
         `${index ? "L" : "M"}${sample.x.toFixed(1)},${sample.y.toFixed(1)}`,
       ).join(" ");
-      const areaPath = samples.length
-        ? `M${samples[0].x.toFixed(1)},${plotBottom.toFixed(1)} ${linePath.replace(/^M/, "L")} L${samples.at(-1).x.toFixed(1)},${plotBottom.toFixed(1)} Z`
+      const areaPath = samples.length > 0
+        ? [
+          `M${samples[0].x.toFixed(1)},${plotBottom.toFixed(1)}`,
+          ...samples.map((sample) => `L${sample.x.toFixed(1)},${sample.y.toFixed(1)}`),
+          `L${samples.at(-1).x.toFixed(1)},${plotBottom.toFixed(1)}`,
+          `L${samples[0].x.toFixed(1)},${plotBottom.toFixed(1)} Z`,
+        ].join(" ")
         : "";
       const selectedValue = values[selectedIndex];
       const selectedDot = selectedValue === null
@@ -469,8 +484,8 @@
          <text class="replay-exit-label" x="${Math.max(39, Math.min(x(exitIndex) + 31, width - 31)).toFixed(1)}" y="16" text-anchor="middle">EXIT</text>`
       : "";
     const scrubMarker = `<line class="replay-scrub-marker" x1="${x(selectedIndex).toFixed(1)}" x2="${x(selectedIndex).toFixed(1)}" y1="${top}" y2="${markerBottom}"></line>`;
-    const first = esc(timeline[0]?.timestamp ?? "");
-    const last = esc(timeline.at(-1)?.timestamp ?? "");
+    const first = esc(shortReplayDate(timeline[0]?.timestamp ?? ""));
+    const last = esc(shortReplayDate(timeline.at(-1)?.timestamp ?? ""));
     replayChart.innerHTML = `<svg class="replay-area-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="SYNTHETIC replay factor area chart with configured threshold lines">
       ${lanes}${exitMarker}${scrubMarker}
       <line id="replay-crosshair" class="replay-crosshair" x1="0" x2="0" y1="${top}" y2="${markerBottom}" hidden></line>

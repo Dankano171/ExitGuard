@@ -290,4 +290,20 @@ describe("static web data export", () => {
     expect(css).toContain(".breach-tag");
     expect(css).toContain(".replay-area-chart { display: block; width: 100%; min-width: 0;");
   });
+
+  it("separates replay fill polygons from stroked glow lines and shortens axis dates", async () => {
+    const app = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+    const css = await readFile(join(process.cwd(), "web", "styles.css"), "utf8");
+
+    expect(app).toContain("M${samples[0].x.toFixed(1)},${plotBottom");
+    expect(app).toContain("L${samples.at(-1).x.toFixed(1)},${plotBottom");
+    expect(app).toContain("shortReplayDate");
+    expect(app).toContain('month: "short"');
+    expect(app).toContain('day: "2-digit"');
+    expect(css).toContain(".replay-area { stroke: none;");
+    expect(css).toContain(".replay-series-line { fill: none;");
+    expect(css).not.toContain(".replay-area { filter:");
+    expect(css).toContain("@media (prefers-reduced-motion: no-preference)");
+    expect(css).toContain(".replay-series-line { filter: drop-shadow");
+  });
 });
