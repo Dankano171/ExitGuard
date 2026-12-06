@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -11,6 +11,7 @@ import {
   type LiquiditySnapshot,
   type StoredTokenSnapshot,
 } from "../data/types.js";
+import { appendFileAtomically } from "./atomic-file.js";
 
 const tokenAddressPattern = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -30,12 +31,7 @@ export class SnapshotStore {
       throw new Error("Stored snapshot token address does not match the requested token");
     }
 
-    await mkdir(this.root, { recursive: true });
-    await appendFile(this.filePath(tokenAddress), `${JSON.stringify(validated)}\n`, {
-      encoding: "utf8",
-      flag: "a",
-      mode: 0o600,
-    });
+    await appendFileAtomically(this.filePath(tokenAddress), `${JSON.stringify(validated)}\n`);
   }
 
   async read(tokenAddress: string): Promise<StoredTokenSnapshot[]> {
@@ -122,12 +118,10 @@ export class SnapshotStore {
 
   private async appendSeries(tokenAddress: string, series: string, records: unknown[]): Promise<void> {
     if (records.length === 0) return;
-    await mkdir(this.root, { recursive: true });
-    await appendFile(this.seriesPath(tokenAddress, series), `${records.map((record) => JSON.stringify(record)).join("\n")}\n`, {
-      encoding: "utf8",
-      flag: "a",
-      mode: 0o600,
-    });
+    await appendFileAtomically(
+      this.seriesPath(tokenAddress, series),
+      `${records.map((record) => JSON.stringify(record)).join("\n")}\n`,
+    );
   }
 
   private async readSeries<T>(

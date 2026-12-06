@@ -10,6 +10,7 @@
     "probe": "tsx scripts/probe.ts",
     "check": "tsx scripts/check.ts",
     "watch": "tsx scripts/watch.ts",
+    "poll:once": "tsx scripts/poll-once.ts",
     "replay": "tsx scripts/replay.ts",
     "candidates": "tsx scripts/candidates.ts",
     "ws-check": "tsx scripts/ws-check.ts",

@@ -59,6 +59,18 @@ npm run candidates
 
 Candidate discovery filters pools to $100,000–$3,000,000 liquidity, $30,000–$2,000,000 24-hour volume, and 14–180 days old. It excludes configured stablecoin, wrapped-asset, tokenized-stock, and liquid-staking categories/symbols in [config/candidates.json](./config/candidates.json), then requires 1,000–150,000 holders and at least six days of holders-chart history. Results are sorted by seven-day holder-count change, most negative first. The command enriches at most six tokens and uses at most 13 requests; it prints the actual request count at completion. Candidate metrics include compact CoinGecko / GeckoTerminal evidence.
 
+## Running on GitHub Actions
+
+The [poll workflow](./.github/workflows/poll.yml) polls `watchlist.txt` every 30 minutes and can also be started manually. Edit that file so it contains one Solana mint per line. In repository **Settings → Secrets and variables → Actions**, add these repository secrets:
+
+- `COINGECKO_API_KEY`
+- `COINGECKO_BASE_URL`
+- `COINGECKO_KEY_HEADER`
+
+To run it manually, open **Actions → CoinGecko poll → Run workflow**. The first run bootstraps holder history from `holders_chart`; point-in-time concentration and liquidity have only one sample, so `INSUFFICIENT_DATA` is expected until later polls. Poll state is restored from and saved to the Actions cache, and uploaded as a downloadable artifact retained for 14 days.
+
+The workflow runs 48 times per day. Each warmed-up mint uses 3 requests per run (holders chart, top holders, and pool details), or `3 × mints × 48` requests per day. First run adds one pool-discovery request per mint: `4 × mints` total. The per-run cap defaults to 100 requests and can be set with `COINGECKO_RUN_REQUEST_CAP`; the cumulative persisted cap defaults to 20,000 and can be set with `COINGECKO_CREDIT_CAP`. Failed individual requests are logged and do not fail the poll.
+
 ## Development
 
 ```sh

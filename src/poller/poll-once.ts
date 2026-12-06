@@ -1,0 +1,191 @@
+import { z } from "zod";
+import { CoinGeckoClient } from "../coingecko/client.js";
+import {
+  normalizeHoldersChart,
+  normalizePoolDetails,
+  normalizeTopHolders,
+} from "../data/normalizers.js";
+import type { HolderSnapshot } from "../data/types.js";
+import { evaluateRisk, type RiskReport } from "../risk/engine.js";
+import type { RiskPolicy } from "../risk/policy.js";
+import { SnapshotStore, validateSolanaAddress } from "../store/snapshot-store.js";
+import { PollerStateStore } from "./state-store.js";
+
+const NETWORK = "solana";
+const HOLDER_LIMIT = "40";
+
+const poolListSchema = z.object({
+  data: z.array(z.object({
+    attributes: z.object({ address: z.string().min(1) }),
+  })).min(1),
+});
+
+export interface PollOnceResult {
+  tokenAddress: string;
+  report: RiskReport;
+  errors: string[];
+  requestsUsed: number;
+}
+
+export interface PollOnceOptions {
+  tokenAddress: string;
+  client: CoinGeckoClient;
+  snapshotStore: SnapshotStore;
+  stateStore: PollerStateStore;
+  policy: RiskPolicy;
+  now?: number;
+}
+
+interface RequestSuccess {
+  body: unknown;
+  fetchedAt: string;
+}
+
+async function request(
+  client: CoinGeckoClient,
+  endpoint: string,
+  params: Record<string, string>,
+): Promise<RequestSuccess> {
+  const response = await client.get(endpoint, params);
+  if (!response.ok) {
+    throw new Error(`CoinGecko request failed for ${endpoint} (HTTP ${response.status})`);
+  }
+  return { body: response.body, fetchedAt: new Date().toISOString() };
+}
+
+function uniqueHolderSnapshots(snapshots: HolderSnapshot[]): HolderSnapshot[] {
+  const byTime = new Map<string, HolderSnapshot>();
+  for (const snapshot of snapshots) byTime.set(snapshot.ts.value, snapshot);
+  return [...byTime.values()].sort(
+    (left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value),
+  );
+}
+
+function errorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : "Unknown CoinGecko request failure";
+  return message.replace(/https?:\/\/\S+/gi, "[REDACTED_URL]");
+}
+
+export async function runPollOnce(options: PollOnceOptions): Promise<PollOnceResult> {
+  const { tokenAddress, client, snapshotStore, stateStore, policy } = options;
+  validateSolanaAddress(tokenAddress);
+  const now = options.now ?? Date.now();
+  const errors: string[] = [];
+  const tokenEndpoint = `/onchain/networks/${NETWORK}/tokens/${encodeURIComponent(tokenAddress)}`;
+  const state = await stateStore.read();
+  let tokenState = state.tokens[tokenAddress] ?? {};
+
+  const chartEndpoint = `${tokenEndpoint}/holders_chart`;
+  let newHolderSnapshots: HolderSnapshot[] | undefined;
+  try {
+    const params = { days: "7" };
+    const response = await request(client, chartEndpoint, params);
+    newHolderSnapshots = normalizeHoldersChart(response.body, {
+      endpoint: chartEndpoint,
+      paramsWithoutKey: params,
+      fetchedAt: response.fetchedAt,
+    });
+  } catch (error) {
+    errors.push(`${chartEndpoint}: ${errorText(error)}`);
+  }
+  if (newHolderSnapshots) {
+    const previous = await snapshotStore.readHolderHistory(tokenAddress);
+    const storedTimestamps = new Set(previous.map((snapshot) => snapshot.ts.value));
+    const missingSnapshots = newHolderSnapshots.filter(
+      (snapshot) => !storedTimestamps.has(snapshot.ts.value),
+    );
+    await snapshotStore.appendHolderHistory(tokenAddress, missingSnapshots);
+    await stateStore.updateToken(tokenAddress, { holderChartAt: now });
+  }
+
+  const topHoldersEndpoint = `${tokenEndpoint}/top_holders`;
+  let newConcentration: ReturnType<typeof normalizeTopHolders> | undefined;
+  try {
+    const params = { holders: HOLDER_LIMIT };
+    const response = await request(client, topHoldersEndpoint, params);
+    newConcentration = normalizeTopHolders(
+      response.body,
+      {
+        endpoint: topHoldersEndpoint,
+        paramsWithoutKey: params,
+        fetchedAt: response.fetchedAt,
+      },
+      policy.excludedLabelTerms,
+    );
+  } catch (error) {
+    errors.push(`${topHoldersEndpoint}: ${errorText(error)}`);
+  }
+  if (newConcentration) {
+    await snapshotStore.appendConcentration(tokenAddress, newConcentration);
+    await stateStore.updateToken(tokenAddress, { topHoldersAt: now });
+  }
+
+  const existingLiquidities = await snapshotStore.readLiquidity(tokenAddress);
+  let poolAddress = tokenState.poolAddress ?? existingLiquidities.at(-1)?.poolAddress.value;
+  if (!poolAddress) {
+    const poolsEndpoint = `${tokenEndpoint}/pools`;
+    let discoveredPoolAddress: string | undefined;
+    try {
+      const pools = await request(client, poolsEndpoint, { page: "1" });
+      discoveredPoolAddress = poolListSchema.parse(pools.body).data[0]?.attributes.address;
+      if (!discoveredPoolAddress) throw new Error("CoinGecko top-pools response contained no pool address");
+    } catch (error) {
+      errors.push(`${poolsEndpoint}: ${errorText(error)}`);
+    }
+    if (discoveredPoolAddress) {
+      poolAddress = discoveredPoolAddress;
+      await stateStore.updateToken(tokenAddress, { poolAddress });
+      tokenState = { ...tokenState, poolAddress };
+    }
+  }
+
+  if (poolAddress) {
+    const poolEndpoint = `/onchain/networks/${NETWORK}/pools/${encodeURIComponent(poolAddress)}`;
+    const params = { include_composition: "true" };
+    let newLiquidity: ReturnType<typeof normalizePoolDetails> | undefined;
+    try {
+      const response = await request(client, poolEndpoint, params);
+      newLiquidity = normalizePoolDetails(response.body, {
+        endpoint: poolEndpoint,
+        paramsWithoutKey: params,
+        fetchedAt: response.fetchedAt,
+      });
+    } catch (error) {
+      errors.push(`${poolEndpoint}: ${errorText(error)}`);
+    }
+    if (newLiquidity) {
+      await snapshotStore.appendLiquidity(tokenAddress, newLiquidity);
+      await stateStore.updateToken(tokenAddress, { poolDetailsAt: now });
+    }
+  }
+
+  const [holders, concentrations, liquidities] = await Promise.all([
+    snapshotStore.readHolderHistory(tokenAddress),
+    snapshotStore.readConcentration(tokenAddress),
+    snapshotStore.readLiquidity(tokenAddress),
+  ]);
+  const report = evaluateRisk({
+    tokenAddress,
+    holderSnapshots: uniqueHolderSnapshots(holders),
+    concentrationSnapshots: concentrations,
+    liquiditySnapshots: liquidities,
+  }, policy, new Date(now).toISOString());
+  const persisted = await stateStore.read();
+  return {
+    tokenAddress,
+    report,
+    errors,
+    requestsUsed: persisted.requestsUsed,
+  };
+}
+
+export function formatPollOnceLine(
+  tokenAddress: string,
+  report: RiskReport,
+): string {
+  const coverage = report.coverage.factors;
+  return `${tokenAddress} ${report.verdict} ` +
+    `coverage_hours holders=${coverage.holderTrend.hours.value.toFixed(1)} ` +
+    `concentration=${coverage.concentrationDrift.hours.value.toFixed(1)} ` +
+    `liquidity=${coverage.liquidityDecay.hours.value.toFixed(1)}`;
+}
