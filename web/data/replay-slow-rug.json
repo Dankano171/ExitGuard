@@ -1,0 +1,1702 @@
+{
+  "label": "SYNTHETIC",
+  "id": "slow-rug",
+  "description": "Synthetic time-compressed structural deterioration.",
+  "timeline": [
+    {
+      "timestamp": "2026-01-04T00:00:00.000Z",
+      "verdict": "SAFE",
+      "coverageHours": {
+        "holderTrend": 72,
+        "concentrationDrift": 72,
+        "liquidityDecay": 72
+      },
+      "factors": {
+        "holderTrend": {
+          "change24hPct": 0,
+          "change72hPct": 0,
+          "slopePerHour": 0,
+          "thresholds": {
+            "change24hPct": -10,
+            "change72hPct": -20
+          },
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": 0
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "24h decline threshold (%)",
+              "value": -10
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "72h decline threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 72
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 72
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 72
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "changeTop10PctPoints": 0,
+          "thresholdPctPoints": 5,
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 0
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "concentration threshold (percentage points)",
+              "value": 5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 72
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 72
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 72
+            }
+          ]
+        },
+        "liquidityDecay": {
+          "changeReservePct": 0,
+          "thresholdPct": -20,
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": 0
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "liquidity threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 72
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 72
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 72
+            }
+          ]
+        }
+      }
+    },
+    {
+      "timestamp": "2026-01-05T00:00:00.000Z",
+      "verdict": "SAFE",
+      "coverageHours": {
+        "holderTrend": 96,
+        "concentrationDrift": 96,
+        "liquidityDecay": 96
+      },
+      "factors": {
+        "holderTrend": {
+          "change24hPct": -3.0000000000000027,
+          "change72hPct": -3.0000000000000027,
+          "slopePerHour": -37.5,
+          "thresholds": {
+            "change24hPct": -10,
+            "change72hPct": -20
+          },
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -3.0000000000000027
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -37.5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -37.5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -37.5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -37.5
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "24h decline threshold (%)",
+              "value": -10
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "72h decline threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 96
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "changeTop10PctPoints": 3,
+          "thresholdPctPoints": 5,
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 3
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 3
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "concentration threshold (percentage points)",
+              "value": 5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 96
+            }
+          ]
+        },
+        "liquidityDecay": {
+          "changeReservePct": -9.999999999999998,
+          "thresholdPct": -20,
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -9.999999999999998
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -9.999999999999998
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "liquidity threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 96
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-02T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 96
+            }
+          ]
+        }
+      }
+    },
+    {
+      "timestamp": "2026-01-06T00:00:00.000Z",
+      "verdict": "SAFE",
+      "coverageHours": {
+        "holderTrend": 120,
+        "concentrationDrift": 120,
+        "liquidityDecay": 120
+      },
+      "factors": {
+        "holderTrend": {
+          "change24hPct": -5.154639175257736,
+          "change72hPct": -7.9999999999999964,
+          "slopePerHour": -112.5,
+          "thresholds": {
+            "change24hPct": -10,
+            "change72hPct": -20
+          },
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -5.154639175257736
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -5.154639175257736
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -5.154639175257736
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -5.154639175257736
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -7.9999999999999964
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -7.9999999999999964
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -7.9999999999999964
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -7.9999999999999964
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -112.5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -112.5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -112.5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -112.5
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "24h decline threshold (%)",
+              "value": -10
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "72h decline threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 120
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "changeTop10PctPoints": 4,
+          "thresholdPctPoints": 5,
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 4
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 4
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "concentration threshold (percentage points)",
+              "value": 5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 120
+            }
+          ]
+        },
+        "liquidityDecay": {
+          "changeReservePct": -18.000000000000004,
+          "thresholdPct": -20,
+          "breached": false,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -18.000000000000004
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -18.000000000000004
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "liquidity threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 120
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-03T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 120
+            }
+          ]
+        }
+      }
+    },
+    {
+      "timestamp": "2026-01-07T00:00:00.000Z",
+      "verdict": "EXIT",
+      "coverageHours": {
+        "holderTrend": 144,
+        "concentrationDrift": 144,
+        "liquidityDecay": 144
+      },
+      "factors": {
+        "holderTrend": {
+          "change24hPct": -15.217391304347828,
+          "change72hPct": -21.999999999999996,
+          "slopePerHour": -295.8333333333333,
+          "thresholds": {
+            "change24hPct": -10,
+            "change72hPct": -20
+          },
+          "breached": true,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -15.217391304347828
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -15.217391304347828
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -15.217391304347828
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -15.217391304347828
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -21.999999999999996
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -21.999999999999996
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -21.999999999999996
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -21.999999999999996
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -295.8333333333333
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -295.8333333333333
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -295.8333333333333
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -295.8333333333333
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "24h decline threshold (%)",
+              "value": -10
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "72h decline threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 144
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "changeTop10PctPoints": 17,
+          "thresholdPctPoints": 5,
+          "breached": true,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 17
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 17
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "concentration threshold (percentage points)",
+              "value": 5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 144
+            }
+          ]
+        },
+        "liquidityDecay": {
+          "changeReservePct": -42.00000000000001,
+          "thresholdPct": -20,
+          "breached": true,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -42.00000000000001
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -42.00000000000001
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "liquidity threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 144
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-04T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 144
+            }
+          ]
+        }
+      }
+    },
+    {
+      "timestamp": "2026-01-08T00:00:00.000Z",
+      "verdict": "EXIT",
+      "coverageHours": {
+        "holderTrend": 168,
+        "concentrationDrift": 168,
+        "liquidityDecay": 168
+      },
+      "factors": {
+        "holderTrend": {
+          "change24hPct": -10.256410256410254,
+          "change72hPct": -27.835051546391753,
+          "slopePerHour": -395.8333333333333,
+          "thresholds": {
+            "change24hPct": -10,
+            "change72hPct": -20
+          },
+          "breached": true,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -10.256410256410254
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -10.256410256410254
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -10.256410256410254
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "24h holder change (%)",
+              "value": -10.256410256410254
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -27.835051546391753
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -27.835051546391753
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -27.835051546391753
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "72h holder change (%)",
+              "value": -27.835051546391753
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -395.8333333333333
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -395.8333333333333
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -395.8333333333333
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-06T00:00:00.000Z",
+              "metric": "holder slope per hour",
+              "value": -395.8333333333333
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "24h decline threshold (%)",
+              "value": -10
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "72h decline threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "holder history coverage (hours)",
+              "value": 168
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "changeTop10PctPoints": 21,
+          "thresholdPctPoints": 5,
+          "breached": true,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 21
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "top-10 concentration change (percentage points)",
+              "value": 21
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "concentration threshold (percentage points)",
+              "value": 5
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "concentration history coverage (hours)",
+              "value": 168
+            }
+          ]
+        },
+        "liquidityDecay": {
+          "changeReservePct": -53.333333333333336,
+          "thresholdPct": -20,
+          "breached": true,
+          "evidence": [
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -53.333333333333336
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "pool reserve change (%)",
+              "value": -53.333333333333336
+            },
+            {
+              "endpoint": "config/policy.json",
+              "params": {},
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "liquidity threshold (%)",
+              "value": -20
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-01T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-08T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-07T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 168
+            },
+            {
+              "endpoint": "synthetic:scenario/slow-rug",
+              "params": {
+                "scenario": "slow-rug",
+                "data": "synthetic"
+              },
+              "timestamp": "2026-01-05T00:00:00.000Z",
+              "metric": "liquidity history coverage (hours)",
+              "value": 168
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

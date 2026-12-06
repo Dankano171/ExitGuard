@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="ExitGuard monitors Solana token positions for structural slow-rug signals.">
+    <title>ExitGuard — Solana risk monitor</title>
+    <link rel="stylesheet" href="styles.css">
+    <script defer src="data.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="ExitGuard home"><span class="brand-mark">E</span>ExitGuard</a>
+      <p class="pitch">See structural risk before the exit gets crowded.</p>
+      <p class="attribution">Data provided by <a href="https://www.coingecko.com/" target="_blank" rel="noreferrer">CoinGecko / GeckoTerminal</a></p>
+    </header>
+
+    <main id="top">
+      <section class="intro">
+        <p class="eyebrow">SOLANA POSITION MONITOR</p>
+        <h1>Signals over noise.</h1>
+        <p>Deterministic monitoring of holder trends, concentration drift, and pool liquidity. Price alone never triggers an exit.</p>
+      </section>
+
+      <section aria-labelledby="live-title" class="section">
+        <div class="section-heading">
+          <div><p class="eyebrow">CURRENT WATCHLIST</p><h2 id="live-title">Live status</h2></div>
+          <span class="source-note">Latest local snapshot export</span>
+        </div>
+        <div id="live-cards" class="card-grid" aria-live="polite"></div>
+      </section>
+
+      <section aria-labelledby="replay-title" class="section replay-section">
+        <div class="section-heading">
+          <div><p class="eyebrow">TIME-COMPRESSED WALKTHROUGH</p><h2 id="replay-title">Replay player</h2></div>
+          <span class="badge synthetic">SYNTHETIC</span>
+        </div>
+        <div class="replay-controls">
+          <label for="scenario-select">Scenario</label>
+          <select id="scenario-select">
+            <option value="slow-rug">Slow rug — structural signals</option>
+            <option value="price-crash">Price crash only — no structural change</option>
+          </select>
+          <button id="play-button" type="button">Play</button>
+        </div>
+        <label class="sr-only" for="timeline-slider">Replay timeline position</label>
+        <input id="timeline-slider" class="timeline-slider" type="range" min="0" max="0" value="0">
+        <div id="replay-view" class="replay-card"></div>
+        <div id="timeline-list" class="timeline-list"></div>
+      </section>
+
+      <section aria-labelledby="executor-title" class="section">
+        <div class="section-heading">
+          <div><p class="eyebrow">NO TRANSACTION SENT</p><h2 id="executor-title">Executor preview</h2></div>
+          <div class="badge-stack"><span class="badge synthetic">SYNTHETIC</span><span class="badge dry-run">DRY-RUN</span></div>
+        </div>
+        <p class="section-copy">A mocked quote is checked against the safety gates for the replay EXIT. Live execution remains disabled.</p>
+        <ul id="gate-list" class="gate-list"></ul>
+      </section>
+
+      <section class="section info-grid">
+        <article class="info-panel">
+          <p class="eyebrow">METHOD</p><h2>How it works</h2>
+          <p>ExitGuard compares holder counts over time, tracks the top-holder share, and measures pool reserve changes. Signals are combined by a deterministic policy; at least two structural factors must breach with enough history before EXIT.</p>
+          <p>Replays use labelled synthetic scenarios. Live status is produced from locally exported snapshots.</p>
+        </article>
+        <article class="info-panel safety">
+          <p class="eyebrow">GUARDRAILS</p><h2>Safety model</h2>
+          <p>Dry-run is the default. A live exit requires explicit configuration and must pass trade-size, impact, slippage, cooldown, daily-trade, and STOP-file checks. This demo never connects to a wallet or sends a transaction.</p>
+          <p class="notice">Not financial advice. Hackathon prototype; signals may be delayed, incomplete, or wrong.</p>
+        </article>
+      </section>
+    </main>
+    <footer><span>ExitGuard</span><a href="https://www.coingecko.com/" target="_blank" rel="noreferrer">Data provided by CoinGecko / GeckoTerminal</a></footer>
+  </body>
+</html>

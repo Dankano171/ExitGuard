@@ -15,6 +15,7 @@
     "guard": "tsx scripts/guard.ts",
     "quote-test": "tsx scripts/quote-test.ts",
     "verify-report": "tsx scripts/verify-report.ts",
+    "export-web": "tsx scripts/export-web.ts",
     "candidates": "tsx scripts/candidates.ts",
     "ws-check": "tsx scripts/ws-check.ts",
     "test": "vitest run",

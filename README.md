@@ -59,6 +59,16 @@ npm run candidates
 
 Candidate discovery filters pools to $100,000–$3,000,000 liquidity, $30,000–$2,000,000 24-hour volume, and 14–180 days old. It excludes configured stablecoin, wrapped-asset, tokenized-stock, and liquid-staking categories/symbols in [config/candidates.json](./config/candidates.json), then requires 1,000–150,000 holders and at least six days of holders-chart history. Results are sorted by seven-day holder-count change, most negative first. The command enriches at most six tokens and uses at most 13 requests; it prints the actual request count at completion. Candidate metrics include compact CoinGecko / GeckoTerminal evidence.
 
+## Static demo
+
+Export the current local watchlist snapshots and the built-in synthetic scenarios, then open [web/index.html](./web/index.html) directly in a browser. The exporter writes derived-only JSON under `web/data/` and a small local data bundle so it also works with the browser's `file://` restrictions:
+
+```sh
+npm run export-web
+```
+
+The export contains computed risk metrics and compact evidence references only; it does not include raw API responses, stored snapshots, keys, wallet data, or reports. Refresh the export after polling to update live status. Replay data is always labelled `SYNTHETIC`.
+
 ## Guarded exit (Phase 3)
 
 Get a wallet-free, read-only quote for approximately a USD amount of a mint into USDC:

@@ -11,4 +11,15 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "error",
     },
   },
+  {
+    files: ["web/**/*.js"],
+    languageOptions: {
+      globals: {
+        clearInterval: "readonly",
+        document: "readonly",
+        setInterval: "readonly",
+        window: "readonly",
+      },
+    },
+  },
 );
