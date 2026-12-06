@@ -9,6 +9,7 @@
   const statusAge = document.querySelector("#status-age");
   const statusTokens = document.querySelector("#status-tokens");
   const statusRequests = document.querySelector("#status-requests");
+  const statusLastPoll = document.querySelector("#status-last-poll");
   const requestCountWrap = document.querySelector("#request-count-wrap");
   const staleFlag = document.querySelector("#stale-flag");
   const evidenceDrawer = document.querySelector("#evidence-drawer");
@@ -25,8 +26,34 @@
   const gateTarget = document.querySelector("#gate-list");
   const dryRunLog = document.querySelector("#dry-run-log");
   const playButton = document.querySelector("#play-button");
+  const themeToggle = document.querySelector("#theme-toggle");
   const evidenceSets = [];
-  let playback;
+  let playbackTimer;
+
+  function applyTheme(theme) {
+    const selected = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = selected;
+    themeToggle.textContent = selected === "dark" ? "Light" : "Dark";
+    themeToggle.setAttribute("aria-pressed", selected === "light" ? "true" : "false");
+    themeToggle.setAttribute("aria-label", selected === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  }
+
+  try {
+    const savedTheme = window.localStorage.getItem("exitguard-theme");
+    applyTheme(savedTheme === "light" ? "light" : "dark");
+  } catch {
+    applyTheme("dark");
+  }
+
+  themeToggle.addEventListener("click", () => {
+    const selected = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(selected);
+    try {
+      window.localStorage.setItem("exitguard-theme", selected);
+    } catch {
+      // Theme remains usable for this page session if storage is unavailable.
+    }
+  });
 
   const esc = (value) => String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -95,7 +122,7 @@
     evidenceDrawer.showModal();
   }
 
-  function sparkline(points, threshold, label) {
+  function sparkline(points, threshold, label, breached = false) {
     if (!points?.length) return `<div class="sparkline-empty" role="img" aria-label="${esc(label)} history unavailable">No series data</div>`;
     const width = 300;
     const height = 72;
@@ -111,20 +138,40 @@
       ? width / 2
       : padding + index * (width - 2 * padding) / (points.length - 1);
     const y = (value) => height - padding - (value - low) * (height - 2 * padding) / (high - low);
-    const path = points.map((point, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(point.value).toFixed(1)}`).join(" ");
+    const gradientId = `spark-${Array.from(label).reduce((sum, char) => sum + char.charCodeAt(0), 0)}`;
+    const fillPath = points.length
+      ? `M${x(0).toFixed(1)},${(height - padding).toFixed(1)} ` +
+        points.map((point, index) => `L${x(index).toFixed(1)},${y(point.value).toFixed(1)}`).join(" ") +
+        ` L${x(points.length - 1).toFixed(1)},${(height - padding).toFixed(1)} Z`
+      : "";
+    const segments = points.slice(1).map((point, index) => {
+      const previous = points[index];
+      const previousX = x(index);
+      const currentX = x(index + 1);
+      const segmentBreached = breached &&
+        previous.value <= threshold &&
+        point.value <= threshold;
+      return `<path class="series-line${segmentBreached ? " breach-segment" : ""}" d="M${previousX.toFixed(1)},${y(previous.value).toFixed(1)} L${currentX.toFixed(1)},${y(point.value).toFixed(1)}"></path>`;
+    }).join("");
+    const singlePoint = points.length === 1
+      ? `<circle class="series-line${breached ? " breach-segment" : ""}" cx="${x(0).toFixed(1)}" cy="${y(points[0].value).toFixed(1)}" r="3"></circle>`
+      : "";
     const thresholdLine = Number.isFinite(threshold)
       ? `<line class="threshold-line" x1="0" x2="${width}" y1="${y(threshold).toFixed(1)}" y2="${y(threshold).toFixed(1)}"><title>Risk threshold</title></line>`
       : "";
+    const last = points.at(-1);
     return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} history sparkline">
+      <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".30"></stop><stop offset="100%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".02"></stop></linearGradient></defs>
       <line class="grid-line" x1="0" x2="${width}" y1="${height - padding}" y2="${height - padding}"></line>
-      ${thresholdLine}<path class="series-line" d="${path}"></path>
+      ${thresholdLine}<path class="sparkline-fill" d="${fillPath}" fill="url(#${gradientId})"></path>${segments}${singlePoint}
+      ${last ? `<circle class="sparkline-last-point${breached ? " breached" : ""}" cx="${x(points.length - 1).toFixed(1)}" cy="${y(last.value).toFixed(1)}" r="3.5"></circle>` : ""}
     </svg>`;
   }
 
-  function metricPanel({ title, value, status, evidence, chart, caption, subline, extraClass = "" }) {
+  function metricPanel({ title, value, status, evidence, chart, caption, subline, extraClass = "", breachTag = false }) {
     const unavailable = status === "UNAVAILABLE";
     return `<section class="metric-panel ${extraClass}">
-      <div class="metric-heading"><h3>${esc(title)}</h3><span class="factor-value${unavailable ? " unavailable" : ""}">${esc(value)}</span></div>
+      <div class="metric-heading"><h3>${esc(title)}</h3><span class="${breachTag ? "breach-value " : ""}factor-value${unavailable ? " unavailable" : ""}">${esc(unavailable ? "not comparable" : value)}${breachTag ? '<span class="breach-tag">BREACH</span>' : ""}</span></div>
       ${chart ?? ""}
       ${caption ? `<p class="series-caption">${esc(caption)}</p>` : ""}
       ${subline ? `<p class="metric-subline">${esc(subline)}</p>` : ""}
@@ -142,14 +189,24 @@
     const dash = share === null ? 0 : Math.max(0, Math.min(100, share)) / 100 * circumference;
     const classes = ["concentration-donut", !available ? "unavailable" : "", factor.breached && available ? "breached" : ""].filter(Boolean).join(" ");
     const title = available ? `Comparable top-10 share ${share.toFixed(1)} percent` : "Top-10 share unavailable";
+    if (!available) {
+      const remaining = Math.max(0,
+        token.coverage.factors.concentrationDrift.minimumHours -
+        token.coverage.factors.concentrationDrift.hours,
+      );
+      return `<div class="concentration-unavailable">
+        <span class="radar-sweep" aria-hidden="true"></span>
+        <span>Waiting for comparable history (${remaining.toFixed(1)}h remaining)</span>
+      </div>`;
+    }
     return `<div class="donut-wrap">
       <svg class="${classes}" viewBox="0 0 72 72" role="img" aria-label="${esc(title)}">
         <circle class="donut-track" cx="36" cy="36" r="${radius}"></circle>
         <circle class="donut-value" cx="36" cy="36" r="${radius}" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}"></circle>
         <text class="donut-label" x="36" y="37">${available ? `${share.toFixed(0)}%` : "N/A"}</text>
       </svg>
-      <div><span class="factor-value${available ? "" : " unavailable"}">${available ? `${share.toFixed(1)}% top-10 share` : "N/A — not comparable"}</span>
-      <p class="metric-subline">Drift: ${esc(signed(factor.changeTop10PctPoints, " pp"))} · breach at +${factor.thresholdPctPoints.toFixed(1)} pp</p></div>
+      <div><span class="${factor.breached && available ? "breach-value " : ""}factor-value${available ? "" : " unavailable"}">${available ? `${share.toFixed(1)}% top-10 share` : "not comparable"}${factor.breached && available ? '<span class="breach-tag">BREACH</span>' : ""}</span>
+      ${available ? `<p class="metric-subline">Drift: ${esc(signed(factor.changeTop10PctPoints, " pp"))} · breach at +${factor.thresholdPctPoints.toFixed(1)} pp</p>` : ""}</div>
     </div>`;
   }
 
@@ -171,8 +228,54 @@
     return `<p class="missing-line"><strong>Missing:</strong> ${esc(missing.join(" · "))}</p>`;
   }
 
+  function formatGapMinutes(minutes) {
+    if (!Number.isFinite(minutes) || minutes <= 0) return "0 min";
+    if (minutes < 60) return `${Math.round(minutes)} min`;
+    if (minutes < 1440) {
+      const hours = minutes / 60;
+      return `${Number.isInteger(hours) ? hours.toFixed(0) : hours.toFixed(1)}h`;
+    }
+    const days = minutes / 1440;
+    return `${Number.isInteger(days) ? days.toFixed(0) : days.toFixed(1)}d`;
+  }
+
+  function sampleCaption(stats) {
+    if (!stats) return "sample stats unavailable";
+    return `${stats.sampleCount} samples, max gap ${formatGapMinutes(stats.largestGapMinutes)}`;
+  }
+
+  function cardSummary(token) {
+    const availableBreaches = [
+      token.factors.holderTrend,
+      token.factors.concentrationDrift,
+      token.factors.liquidityDecay,
+    ].filter((factor) => factor.status === "AVAILABLE" && factor.breached).length;
+    const unavailableCount = [
+      token.coverage.factors.holderTrend,
+      token.coverage.factors.concentrationDrift,
+      token.coverage.factors.liquidityDecay,
+    ].filter((factor) => factor.status === "UNAVAILABLE").length;
+    const missing = unavailableCount > 0
+      ? [
+        ["concentration", token.coverage.factors.concentrationDrift],
+        ["pinned-pool liquidity", token.coverage.factors.liquidityDecay],
+        ["holder", token.coverage.factors.holderTrend],
+      ].filter(([, factor]) => factor.status === "UNAVAILABLE")
+        .map(([name, factor]) => `${Number(Math.max(0, factor.minimumHours - factor.hours).toFixed(1))}h more ${name} history`)
+        .join(" and ")
+      : "";
+    const coverageCopy = missing ? ` Missing: ${missing}.` : "";
+    return `${availableBreaches} of 3 factors past threshold. Engine verdict: ${token.verdict}.${coverageCopy}`;
+  }
+
   function renderLive() {
     const tokens = summary?.tokens ?? [];
+    liveTarget.classList.remove("skeleton-container");
+    liveTarget.setAttribute("aria-busy", "false");
+    if (!dataset) {
+      liveTarget.innerHTML = '<p class="empty-state"><strong>Loading live data.</strong><br>If data.js is unavailable, no live values are available.</p>';
+      return;
+    }
     statusTokens.textContent = String(summary?.tokensWatched ?? tokens.length);
     if (summary?.exportedAt) {
       statusExported.dateTime = summary.exportedAt;
@@ -181,6 +284,13 @@
     if (Number.isSafeInteger(summary?.cumulativeRequests)) {
       requestCountWrap.hidden = false;
       statusRequests.textContent = String(summary.cumulativeRequests);
+    }
+    const lastPoll = summary?.lastPoll;
+    if (lastPoll?.status && lastPoll.status !== "unknown" && lastPoll.at) {
+      const pollTime = new Date(lastPoll.at);
+      statusLastPoll.textContent = `${lastPoll.status === "success" ? "success" : "failure"} at ${pollTime.toLocaleString()}`;
+    } else {
+      statusLastPoll.textContent = "unknown";
     }
     exportMeta.textContent = "Live cards are a snapshot of exported local history.";
     if (summary?.status === "no-live-data") {
@@ -202,6 +312,9 @@
       const liquidityThreshold = liquidityPoints.length
         ? liquidityPoints[0].value * (1 + liquidity.thresholdPct / 100)
         : null;
+      const holderStats = token.factorSeriesStats?.holderTrend;
+      const concentrationStats = token.factorSeriesStats?.concentrationDrift;
+      const liquidityStats = token.factorSeriesStats?.liquidityDecay;
       return `<article class="token-card${token.verdict === "INSUFFICIENT_DATA" ? " insufficient" : ""}">
         <div class="token-head">
           <div class="token-name"><p class="eyebrow">SOLANA MINT</p><p class="mint">${esc(token.tokenAddress)}</p></div>
@@ -213,25 +326,29 @@
             value: `${signed(holder.change24hPct)} / ${signed(holder.change72hPct)}`,
             status: holder.status,
             evidence: [...holder.evidence, ...holderPoints.map((point) => point.evidence)],
-            chart: sparkline(holderPoints, holderThreshold, "Holder count, last 72 hours"),
-            caption: holderPoints.length ? `Holder count · ${holderPoints.length} samples · dashed line is a 72h threshold guide from first sample` : "Holder history unavailable",
-            subline: `Risk thresholds ${signed(holder.thresholds.change24hPct)} / ${signed(holder.thresholds.change72hPct)}`,
+            chart: sparkline(holderPoints, holderThreshold, "Holder count, last 72 hours", holder.breached),
+            caption: holderPoints.length ? `Holder count · ${sampleCaption(holderStats)} · dashed line is a 72h threshold guide from first sample` : "Holder history unavailable",
+            subline: holder.status === "UNAVAILABLE" ? "not comparable" : `Risk thresholds ${signed(holder.thresholds.change24hPct)} / ${signed(holder.thresholds.change72hPct)}`,
+            breachTag: holder.status === "AVAILABLE" && holder.breached,
           })}
           ${metricPanel({
             title: "Pinned-pool liquidity",
-            value: signed(liquidity.changeReservePct),
+            value: liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct) : "not comparable",
             status: liquidity.status,
             evidence: [...liquidity.evidence, ...liquidityPoints.map((point) => point.evidence)],
-            chart: sparkline(liquidityPoints, liquidityThreshold, "Pinned pool reserve in USD"),
-            caption: liquidityPoints.length ? `USD reserve · ${liquidityPoints.length} samples · dashed line is a decay guide from first sample` : "Pinned-pool history unavailable",
-            subline: `Risk threshold ${signed(liquidity.thresholdPct)}`,
+            chart: sparkline(liquidityPoints, liquidityThreshold, "Pinned pool reserve in USD", liquidity.breached),
+            caption: liquidityPoints.length ? `USD reserve · ${sampleCaption(liquidityStats)} · dashed line is a decay guide from first sample` : "Pinned-pool history unavailable",
+            subline: liquidity.status === "UNAVAILABLE" ? "not comparable" : `Risk threshold ${signed(liquidity.thresholdPct)}`,
+            breachTag: liquidity.status === "AVAILABLE" && liquidity.breached,
           })}
           <section class="metric-panel concentration-panel">
-            <div class="metric-heading"><h3>Top-holder concentration</h3><span class="factor-value${token.factors.concentrationDrift.status === "UNAVAILABLE" ? " unavailable" : ""}">${token.factors.concentrationDrift.status === "AVAILABLE" ? signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp") : "UNAVAILABLE"}</span></div>
+            <div class="metric-heading"><h3>Top-holder concentration</h3><span class="${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? "breach-value " : ""}factor-value${token.factors.concentrationDrift.status === "UNAVAILABLE" ? " unavailable" : ""}">${token.factors.concentrationDrift.status === "AVAILABLE" ? signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp") : "not comparable"}${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? '<span class="breach-tag">BREACH</span>' : ""}</span></div>
             ${donut(token)}
+            <p class="series-caption">${token.series.top10Share?.length ? sampleCaption(concentrationStats) : "no comparable samples"}</p>
             <div class="metric-tools">${evidenceButton([...token.factors.concentrationDrift.evidence, ...(token.series.top10Share ?? []).map((point) => point.evidence)], "Evidence trace")}</div>
           </section>
         </div>
+        <p class="card-summary">${esc(cardSummary(token))}</p>
         ${missingLine(token)}
         <a class="card-attribution" href="https://www.coingecko.com/" target="_blank" rel="noreferrer">Data provided by CoinGecko / GeckoTerminal</a>
       </article>`;
@@ -290,19 +407,23 @@
 
   function renderAreaChart(scenario, selectedIndex) {
     const timeline = scenario.timeline;
-    const width = 900;
-    const height = 328;
-    const left = 185;
-    const right = 18;
-    const top = 10;
-    const laneHeight = 96;
+    const width = 360;
+    const height = 342;
+    const left = 12;
+    const right = 12;
+    const top = 12;
+    const laneHeight = 108;
+    const labelY = 14;
+    const thresholdY = 28;
+    const plotTopOffset = 36;
+    const plotBottomOffset = 104;
     const plotWidth = width - left - right;
     const exitIndex = timeline.findIndex((event) => event.verdict === "EXIT");
     const x = (index) => left + (timeline.length <= 1 ? 0 : index * plotWidth / (timeline.length - 1));
     const lanes = replaySeries(scenario).map((series, laneIndex) => {
       const laneTop = top + laneIndex * laneHeight;
-      const plotTop = laneTop + 20;
-      const plotBottom = laneTop + laneHeight - 8;
+      const plotTop = laneTop + plotTopOffset;
+      const plotBottom = laneTop + plotBottomOffset;
       const values = timeline.map((event) => {
         const factor = event.factors[series.key];
         const value = series.value(event);
@@ -310,7 +431,7 @@
       });
       const finiteValues = [...values.filter(Number.isFinite), series.threshold, 0].filter(Number.isFinite);
       if (!finiteValues.length) {
-        return `<g><text class="replay-svg-label" x="8" y="${laneTop + 42}">${esc(series.label)}</text><text class="replay-svg-muted" x="${left}" y="${laneTop + 48}">UNAVAILABLE</text></g>`;
+        return `<g><text class="replay-svg-label" x="12" y="${laneTop + labelY}">${esc(series.label)}</text><text class="replay-svg-muted" x="12" y="${laneTop + thresholdY}">not comparable</text></g>`;
       }
       const min = Math.min(...finiteValues);
       const max = Math.max(...finiteValues);
@@ -325,34 +446,68 @@
         `${index ? "L" : "M"}${sample.x.toFixed(1)},${sample.y.toFixed(1)}`,
       ).join(" ");
       const areaPath = samples.length
-        ? `${linePath} L${samples.at(-1).x.toFixed(1)},${y(0).toFixed(1)} L${samples[0].x.toFixed(1)},${y(0).toFixed(1)} Z`
+        ? `M${samples[0].x.toFixed(1)},${plotBottom.toFixed(1)} ${linePath.replace(/^M/, "L")} L${samples.at(-1).x.toFixed(1)},${plotBottom.toFixed(1)} Z`
         : "";
       const selectedValue = values[selectedIndex];
       const selectedDot = selectedValue === null
         ? ""
         : `<circle class="replay-selected-dot ${series.color}" cx="${x(selectedIndex).toFixed(1)}" cy="${y(selectedValue).toFixed(1)}" r="4"></circle>`;
       return `<g class="replay-lane ${series.color}">
-        <text class="replay-svg-label" x="8" y="${laneTop + 38}">${esc(series.label)}</text>
-        <text class="replay-svg-muted" x="8" y="${laneTop + 57}">threshold ${Number(series.threshold).toFixed(1)}${esc(series.unit)}</text>
-        <line class="replay-zero-line" x1="${left}" x2="${width - right}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}"></line>
+        <text class="replay-svg-label" x="12" y="${laneTop + labelY}">${esc(series.label)}</text>
+        <text class="replay-svg-muted" x="12" y="${laneTop + thresholdY}">threshold ${Number(series.threshold).toFixed(1)}${esc(series.unit)}</text>
+        <line class="replay-zero-line" x1="${left}" x2="${width - right}" y1="${plotBottom.toFixed(1)}" y2="${plotBottom.toFixed(1)}"></line>
         <line class="replay-threshold-line" x1="${left}" x2="${width - right}" y1="${y(series.threshold).toFixed(1)}" y2="${y(series.threshold).toFixed(1)}"></line>
         <path class="replay-area" d="${areaPath}"></path>
         <path class="replay-series-line" d="${linePath}"></path>
         ${selectedDot}
       </g>`;
     }).join("");
+    const markerBottom = top + laneHeight * 3 - 8;
     const exitMarker = exitIndex >= 0
-      ? `<line class="replay-exit-marker" x1="${x(exitIndex).toFixed(1)}" x2="${x(exitIndex).toFixed(1)}" y1="${top}" y2="${top + laneHeight * 3 - 10}"><title>SYNTHETIC EXIT point</title></line>
-         <text class="replay-exit-label" x="${Math.min(x(exitIndex) + 5, width - 58).toFixed(1)}" y="15">EXIT</text>`
+      ? `<line class="replay-exit-marker" x1="${x(exitIndex).toFixed(1)}" x2="${x(exitIndex).toFixed(1)}" y1="${top}" y2="${markerBottom}"><title>SYNTHETIC EXIT point</title></line>
+         <rect class="replay-exit-tag-bg" x="${Math.max(12, Math.min(x(exitIndex) + 4, width - 58)).toFixed(1)}" y="2" width="54" height="20" rx="4"></rect>
+         <text class="replay-exit-label" x="${Math.max(39, Math.min(x(exitIndex) + 31, width - 31)).toFixed(1)}" y="16" text-anchor="middle">EXIT</text>`
       : "";
-    const scrubMarker = `<line class="replay-scrub-marker" x1="${x(selectedIndex).toFixed(1)}" x2="${x(selectedIndex).toFixed(1)}" y1="${top}" y2="${top + laneHeight * 3 - 10}"></line>`;
+    const scrubMarker = `<line class="replay-scrub-marker" x1="${x(selectedIndex).toFixed(1)}" x2="${x(selectedIndex).toFixed(1)}" y1="${top}" y2="${markerBottom}"></line>`;
     const first = esc(timeline[0]?.timestamp ?? "");
     const last = esc(timeline.at(-1)?.timestamp ?? "");
     replayChart.innerHTML = `<svg class="replay-area-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="SYNTHETIC replay factor area chart with configured threshold lines">
       ${lanes}${exitMarker}${scrubMarker}
+      <line id="replay-crosshair" class="replay-crosshair" x1="0" x2="0" y1="${top}" y2="${markerBottom}" hidden></line>
       <text class="replay-axis-label" x="${left}" y="${height - 5}">${first}</text>
       <text class="replay-axis-label" text-anchor="end" x="${width - right}" y="${height - 5}">${last}</text>
-    </svg>`;
+    </svg><div id="replay-tooltip" class="replay-tooltip" role="tooltip" hidden></div>`;
+    const svg = replayChart.querySelector("svg");
+    const crosshair = replayChart.querySelector("#replay-crosshair");
+    const tooltip = document.querySelector("#replay-tooltip");
+    const showCrosshair = (event) => {
+      if (!svg || !crosshair || !tooltip) return;
+      const rect = svg.getBoundingClientRect();
+      const viewX = Math.max(left, Math.min(width - right, ((event.clientX - rect.left) / rect.width) * width));
+      const index = timeline.length <= 1
+        ? 0
+        : Math.max(0, Math.min(timeline.length - 1, Math.round((viewX - left) / (width - left - right) * (timeline.length - 1))));
+      const point = timeline[index];
+      if (!point) return;
+      const pointX = x(index);
+      crosshair.setAttribute("x1", String(pointX));
+      crosshair.setAttribute("x2", String(pointX));
+      crosshair.removeAttribute("hidden");
+      const holder = point.factors.holderTrend;
+      const concentration = point.factors.concentrationDrift;
+      const liquidity = point.factors.liquidityDecay;
+      tooltip.textContent = `${point.timestamp} | Holders 72h ${holder.status === "AVAILABLE" ? signed(holder.change72hPct, "%") : "not comparable"} | Concentration ${concentration.status === "AVAILABLE" ? signed(concentration.changeTop10PctPoints, " pp") : "not comparable"} | Liquidity ${liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct, "%") : "not comparable"}`;
+      tooltip.hidden = false;
+      const chartRect = replayChart.getBoundingClientRect();
+      tooltip.style.left = `${Math.max(8, Math.min(chartRect.width - 218, event.clientX - chartRect.left + 10))}px`;
+      tooltip.style.top = `${Math.max(8, event.clientY - chartRect.top - 70)}px`;
+    };
+    svg?.addEventListener("pointermove", showCrosshair);
+    svg?.addEventListener("pointerdown", showCrosshair);
+    svg?.addEventListener("pointerleave", () => {
+      crosshair?.setAttribute("hidden", "");
+      if (tooltip) tooltip.hidden = true;
+    });
   }
 
   function syntheticGateResults(event) {
@@ -372,7 +527,7 @@
       liveSendAuthorized: false,
     };
     return [
-      { label: "Risk verdict", passed: event?.verdict === "EXIT", equation: `${event?.verdict ?? "UNAVAILABLE"} = EXIT` },
+      { label: "Risk verdict", passed: event?.verdict === "EXIT", equation: `Verdict ${event?.verdict ?? "UNAVAILABLE"} (required: EXIT)` },
       { label: "Mint holding", passed: mock.holdingPresent, equation: `mock balance present = ${mock.holdingPresent}` },
       { label: "Trade size", passed: mock.tradeUsd <= mock.maxTradeUsd, equation: `Trade $${mock.tradeUsd.toFixed(2)} ≤ max $${mock.maxTradeUsd.toFixed(2)}` },
       { label: "Price impact", passed: Math.abs(mock.impactPct) <= mock.maxImpactPct, equation: `|impact| ${Math.abs(mock.impactPct).toFixed(2)}% ≤ max ${mock.maxImpactPct.toFixed(2)}%` },
@@ -402,6 +557,11 @@
   }
 
   function renderReplay() {
+    replayChart.querySelector(".replay-skeleton")?.remove();
+    if (!dataset) {
+      replayTarget.innerHTML = '<p class="empty-state"><strong>Loading replay data.</strong><br>No synthetic replay is available while data.js is loading or missing.</p>';
+      return;
+    }
     const scenario = dataset?.replays?.[scenarioSelect.value];
     if (!scenario?.timeline?.length) {
       replayTarget.innerHTML = '<p class="empty-state">Replay data unavailable. Run <code>npm run export-web</code>.</p>';
@@ -413,10 +573,16 @@
     const event = scenario.timeline[index];
     const exitEvent = scenario.timeline.find((point) => point.verdict === "EXIT");
     const verdictBadge = event.verdict === "EXIT"
-      ? `<button type="button" class="verdict exit exit-evidence" data-exit-position="${index}" aria-label="Open SYNTHETIC EXIT evidence">EXIT · EVIDENCE</button>`
+      ? `<button type="button" class="verdict exit exit-evidence replay-exit-evidence-pulse" data-exit-position="${index}" aria-label="Open SYNTHETIC EXIT evidence">EXIT · EVIDENCE</button>`
       : `<span class="verdict ${verdictClass(event.verdict)}">${esc(event.verdict.replaceAll("_", " "))}</span>`;
     scrubberPosition.textContent = `${index + 1} / ${scenario.timeline.length} · ${event.timestamp}`;
     renderAreaChart(scenario, index);
+    if (event.verdict === "EXIT" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      replayChart.classList.remove("exit-flash");
+      void replayChart.offsetWidth;
+      replayChart.classList.add("exit-flash");
+      window.setTimeout(() => replayChart.classList.remove("exit-flash"), 380);
+    }
     replayTarget.innerHTML = `<div class="section-heading"><div><span class="badge synthetic">SYNTHETIC</span><h3>${esc(scenario.id === "slow-rug" ? "Structural decline" : "Price shock only")}</h3></div>${verdictBadge}</div>
       <p>${esc(scenario.description)}</p>
       <p class="replay-date mono">Timeline point: ${esc(event.timestamp)} · ${index + 1} of ${scenario.timeline.length}</p>
@@ -424,7 +590,7 @@
       ${factorBars(event.factors)}`;
     timelineTarget.innerHTML = scenario.timeline.map((point, position) => {
       const badge = point.verdict === "EXIT"
-        ? `<button class="verdict exit exit-evidence" type="button" data-exit-position="${position}">EXIT</button>`
+        ? `<button class="verdict exit exit-evidence${position === index ? " replay-exit-evidence-pulse" : ""}" type="button" data-exit-position="${position}">EXIT</button>`
         : `<span class="verdict ${verdictClass(point.verdict)}">${esc(point.verdict)}</span>`;
       return `<div class="timeline-row${position === index ? " active" : ""}" data-position="${position}"><time>${esc(point.timestamp)}</time>${badge}</div>`;
     }).join("");
@@ -486,12 +652,20 @@
   evidenceDrawer.addEventListener("click", (event) => {
     if (event.target === evidenceDrawer) evidenceDrawer.close();
   });
-  scenarioSelect.addEventListener("change", () => { slider.value = "0"; renderReplay(); });
+  scenarioSelect.addEventListener("change", () => {
+    if (playbackTimer) {
+      window.clearTimeout(playbackTimer);
+      playbackTimer = undefined;
+      playButton.textContent = "Play";
+    }
+    slider.value = "0";
+    renderReplay();
+  });
   slider.addEventListener("input", renderReplay);
   playButton.addEventListener("click", () => {
-    if (playback) {
-      clearInterval(playback);
-      playback = undefined;
+    if (playbackTimer) {
+      window.clearTimeout(playbackTimer);
+      playbackTimer = undefined;
       playButton.textContent = "Play";
       return;
     }
@@ -499,16 +673,18 @@
     if (!scenario?.timeline?.length) return;
     if (Number(slider.value) >= scenario.timeline.length - 1) slider.value = "0";
     playButton.textContent = "Pause";
-    playback = setInterval(() => {
+    const advance = () => {
       if (Number(slider.value) >= Number(slider.max)) {
-        clearInterval(playback);
-        playback = undefined;
+        playbackTimer = undefined;
         playButton.textContent = "Play";
         return;
       }
       slider.value = String(Number(slider.value) + 1);
       renderReplay();
-    }, 850);
+      const reachedExit = scenario.timeline[Number(slider.value)]?.verdict === "EXIT";
+      playbackTimer = window.setTimeout(advance, reachedExit ? 1200 : 700);
+    };
+    playbackTimer = window.setTimeout(advance, 700);
   });
 
   renderLive();

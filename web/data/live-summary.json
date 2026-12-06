@@ -1,13 +1,17 @@
 {
   "status": "live-data",
-  "exportedAt": "2026-12-06T18:19:20.620Z",
+  "exportedAt": "2026-12-06T19:30:27.274Z",
   "dataAsOf": "2026-12-06T05:26:38.019Z",
   "tokensWatched": 4,
+  "lastPoll": {
+    "status": "unknown",
+    "at": null
+  },
   "cumulativeRequests": 94,
   "tokens": [
     {
       "tokenAddress": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
-      "evaluatedAt": "2026-12-06T18:19:20.620Z",
+      "evaluatedAt": "2026-12-06T19:30:27.274Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 152.527035,
@@ -180,7 +184,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -188,7 +192,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -285,7 +289,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -392,7 +396,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -456,6 +460,65 @@
               "metric": "liquidity history coverage (hours)",
               "parsedValue": 4.889919444444445,
               "derivation": "Latest pinned-pool snapshot timestamp minus earliest pinned-pool snapshot timestamp."
+            }
+          ]
+        }
+      },
+      "factorSeriesStats": {
+        "holderTrend": {
+          "sampleCount": 257,
+          "largestGapMinutes": 26.683,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:33:11.625Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 257,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:33:11.625Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 26.683,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "sampleCount": 0,
+          "largestGapMinutes": 0,
+          "evidence": []
+        },
+        "liquidityDecay": {
+          "sampleCount": 14,
+          "largestGapMinutes": 233.041,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T00:33:12.342Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 14,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T04:56:25.407Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 233.041,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
             }
           ]
         }
@@ -1338,7 +1401,7 @@
     },
     {
       "tokenAddress": "Bn9oW3GVKQdgNJG5w5P53dbuZfUtAehwFAniZYry68T8",
-      "evaluatedAt": "2026-12-06T18:19:20.620Z",
+      "evaluatedAt": "2026-12-06T19:30:27.274Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 161.43535416666666,
@@ -1511,7 +1574,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -1519,7 +1582,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -1616,7 +1679,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -1723,7 +1786,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -1787,6 +1850,65 @@
               "metric": "liquidity history coverage (hours)",
               "parsedValue": 4.889785833333334,
               "derivation": "Latest pinned-pool snapshot timestamp minus earliest pinned-pool snapshot timestamp."
+            }
+          ]
+        }
+      },
+      "factorSeriesStats": {
+        "holderTrend": {
+          "sampleCount": 265,
+          "largestGapMinutes": 20.526,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:33:12.588Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 265,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:33:12.588Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 20.526,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "sampleCount": 0,
+          "largestGapMinutes": 0,
+          "evidence": []
+        },
+        "liquidityDecay": {
+          "sampleCount": 14,
+          "largestGapMinutes": 233.043,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T00:33:13.418Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 14,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T04:56:26.167Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 233.043,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
             }
           ]
         }
@@ -2669,7 +2791,7 @@
     },
     {
       "tokenAddress": "PgFtGGquvnv2zEkjG2N2QPvBTBrafuExGYEqahRpump",
-      "evaluatedAt": "2026-12-06T18:19:20.620Z",
+      "evaluatedAt": "2026-12-06T19:30:27.274Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 169.99205833333335,
@@ -2844,7 +2966,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -2852,7 +2974,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -2929,7 +3051,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -3036,7 +3158,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -3100,6 +3222,65 @@
               "metric": "liquidity history coverage (hours)",
               "parsedValue": 4.889748888888889,
               "derivation": "Latest pinned-pool snapshot timestamp minus earliest pinned-pool snapshot timestamp."
+            }
+          ]
+        }
+      },
+      "factorSeriesStats": {
+        "holderTrend": {
+          "sampleCount": 251,
+          "largestGapMinutes": 30.297,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:33:13.616Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 251,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:33:13.616Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 30.297,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "sampleCount": 0,
+          "largestGapMinutes": 0,
+          "evidence": []
+        },
+        "liquidityDecay": {
+          "sampleCount": 14,
+          "largestGapMinutes": 233.045,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T00:33:14.268Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 14,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T04:56:26.991Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 233.045,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
             }
           ]
         }
@@ -3982,7 +4163,7 @@
     },
     {
       "tokenAddress": "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
-      "evaluatedAt": "2026-12-06T18:19:20.620Z",
+      "evaluatedAt": "2026-12-06T19:30:27.274Z",
       "verdict": "INSUFFICIENT_DATA",
       "coverageHours": {
         "holderTrend": 150.95522666666668,
@@ -4155,7 +4336,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "24h decline threshold (%)",
               "parsedValue": -10,
               "derivation": "Configured deterministic policy threshold."
@@ -4163,7 +4344,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "72h decline threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -4260,7 +4441,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "concentration threshold (percentage points)",
               "parsedValue": 5,
               "derivation": "Configured deterministic policy threshold."
@@ -4367,7 +4548,7 @@
             {
               "endpoint": "config/policy.json",
               "params": {},
-              "timestamp": "2026-12-06T18:19:20.620Z",
+              "timestamp": "2026-12-06T19:30:27.274Z",
               "metric": "liquidity threshold (%)",
               "parsedValue": -20,
               "derivation": "Configured deterministic policy threshold."
@@ -4431,6 +4612,65 @@
               "metric": "liquidity history coverage (hours)",
               "parsedValue": 5.048850555555555,
               "derivation": "Latest pinned-pool snapshot timestamp minus earliest pinned-pool snapshot timestamp."
+            }
+          ]
+        }
+      },
+      "factorSeriesStats": {
+        "holderTrend": {
+          "sampleCount": 260,
+          "largestGapMinutes": 23.903,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:23:41.175Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 260,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/tokens/{token_address}/holders_chart",
+              "params": {
+                "days": "7"
+              },
+              "timestamp": "2026-12-06T00:23:41.175Z",
+              "metric": "Holder sample count and largest sample gap",
+              "parsedValue": 23.903,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
+            }
+          ]
+        },
+        "concentrationDrift": {
+          "sampleCount": 0,
+          "largestGapMinutes": 0,
+          "evidence": []
+        },
+        "liquidityDecay": {
+          "sampleCount": 16,
+          "largestGapMinutes": 232.05,
+          "evidence": [
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T00:23:42.157Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 16,
+              "derivation": "Count of samples in the 72-hour factor window."
+            },
+            {
+              "endpoint": "/onchain/networks/solana/pools/{pool_address}",
+              "params": {
+                "include_composition": "true"
+              },
+              "timestamp": "2026-12-06T04:56:27.672Z",
+              "metric": "Pinned-pool sample count and largest sample gap",
+              "parsedValue": 232.05,
+              "derivation": "Largest timestamp gap between consecutive samples in the 72-hour factor window."
             }
           ]
         }

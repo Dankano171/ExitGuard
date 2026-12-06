@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { replayScenario, scenarioSchema } from "../replay/replay.js";
 import { evaluateRisk, type RiskReport } from "../risk/engine.js";
@@ -25,6 +26,61 @@ interface SeriesPoint {
   timestamp: string;
   value: number;
   evidence: EvidenceReference;
+}
+
+interface SeriesStats {
+  sampleCount: number;
+  largestGapMinutes: number;
+  evidence: EvidenceReference[];
+}
+
+function formatEvidenceReference(
+  point: SeriesPoint,
+  metric: string,
+  derivation: string,
+  parsedValue = point.value,
+): EvidenceReference {
+  return {
+    ...point.evidence,
+    metric,
+    parsedValue,
+    derivation,
+  };
+}
+
+function windowSeriesStats(points: SeriesPoint[], metric: string): SeriesStats {
+  let largestGapMilliseconds = 0;
+  let gapEvidence: SeriesPoint | null = null;
+  for (let index = 1; index < points.length; index += 1) {
+    const gap = Date.parse(points[index]!.timestamp) - Date.parse(points[index - 1]!.timestamp);
+    if (Number.isFinite(gap) && gap > largestGapMilliseconds) {
+      largestGapMilliseconds = gap;
+      gapEvidence = points[index]!;
+    }
+  }
+  const countEvidence = points.slice(0, 1).map((point) => formatEvidenceReference(
+    point,
+    metric,
+    "Count of samples in the 72-hour factor window.",
+    points.length,
+  ));
+  return {
+    sampleCount: points.length,
+    largestGapMinutes: points.length > 1
+      ? Number((largestGapMilliseconds / 60_000).toFixed(3))
+      : 0,
+    evidence: [
+      ...countEvidence,
+      ...(gapEvidence
+        ? [formatEvidenceReference(
+          gapEvidence,
+          metric,
+          "Largest timestamp gap between consecutive samples in the 72-hour factor window.",
+          Number((largestGapMilliseconds / 60_000).toFixed(3)),
+        )]
+        : []),
+    ],
+  };
 }
 
 function evidenceReferences(
@@ -107,13 +163,13 @@ function holderSeries(
   snapshots: HolderSnapshot[],
   tokenAddress: string,
   poolAddresses: string[],
-): SeriesPoint[] {
+): { points: SeriesPoint[]; stats: SeriesStats } {
   const ordered = snapshots
     .filter((snapshot) => Number.isFinite(Date.parse(snapshot.ts.value)))
     .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
   const latestTime = Date.parse(ordered.at(-1)?.ts.value ?? "");
   const windowStart = latestTime - 72 * 60 * 60 * 1000;
-  return downsample(ordered
+  const windowPoints = ordered
     .filter((snapshot) => Date.parse(snapshot.ts.value) >= windowStart)
     .map((snapshot) => ({
       timestamp: snapshot.ts.value,
@@ -126,21 +182,30 @@ function holderSeries(
         snapshot.holderCount.value,
         "Parsed holder count from the holders-chart sample; no further transformation.",
       ),
-    })));
+    }));
+  return {
+    points: downsample(windowPoints),
+    stats: windowSeriesStats(windowPoints, "Holder sample count and largest sample gap"),
+  };
 }
 
 function liquiditySeries(
   snapshots: LiquiditySnapshot[],
   tokenAddress: string,
   poolAddresses: string[],
-): SeriesPoint[] {
+): { points: SeriesPoint[]; stats: SeriesStats } {
   const ordered = snapshots
     .filter((snapshot) => Number.isFinite(Date.parse(snapshot.ts.value)))
     .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
   const pinnedPool = ordered.at(-1)?.poolAddress.value;
-  if (!pinnedPool) return [];
-  return downsample(ordered
+  if (!pinnedPool) {
+    return { points: [], stats: windowSeriesStats([], "Pinned-pool sample count and largest sample gap") };
+  }
+  const latestTime = Date.parse(ordered.at(-1)?.ts.value ?? "");
+  const windowStart = latestTime - 72 * 60 * 60 * 1000;
+  const windowPoints = ordered
     .filter((snapshot) => snapshot.poolAddress.value === pinnedPool)
+    .filter((snapshot) => Date.parse(snapshot.ts.value) >= windowStart)
     .map((snapshot) => ({
       timestamp: snapshot.ts.value,
       value: snapshot.reserveUsd.value,
@@ -152,21 +217,31 @@ function liquiditySeries(
         snapshot.reserveUsd.value,
         "Parsed USD reserve for the pinned pool; no further transformation.",
       ),
-    })));
+    }));
+  return {
+    points: downsample(windowPoints),
+    stats: windowSeriesStats(windowPoints, "Pinned-pool sample count and largest sample gap"),
+  };
 }
 
 function comparableTop10Series(
   snapshots: ConcentrationSnapshot[],
   tokenAddress: string,
   poolAddresses: string[],
-): SeriesPoint[] {
+): { points: SeriesPoint[]; stats: SeriesStats } {
   const ordered = snapshots
     .filter((snapshot) => Number.isFinite(Date.parse(snapshot.ts.value)))
     .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
   const cohortSnapshot = ordered.find((snapshot) => (snapshot.members?.value.length ?? 0) >= 10);
-  if (!cohortSnapshot?.members) return [];
+  if (!cohortSnapshot?.members) {
+    return { points: [], stats: windowSeriesStats([], "Comparable top-10 sample count and largest sample gap") };
+  }
   const cohort = cohortSnapshot.members.value.slice(0, 10).map((member) => member.address);
-  return downsample(ordered.flatMap((snapshot) => {
+  const latestTime = Date.parse(ordered.at(-1)?.ts.value ?? "");
+  const windowStart = latestTime - 72 * 60 * 60 * 1000;
+  const windowPoints = ordered
+    .filter((snapshot) => Date.parse(snapshot.ts.value) >= windowStart)
+    .flatMap((snapshot) => {
     if (!snapshot.members) return [];
     const byAddress = new Map(snapshot.members.value.map((member) => [member.address, member]));
     const cohortMembers = cohort.map((address) => byAddress.get(address));
@@ -184,7 +259,11 @@ function comparableTop10Series(
         "Sum of the same ten eligible wallet addresses; snapshots missing any cohort member are omitted.",
       ),
     }];
-  }));
+  });
+  return {
+    points: downsample(windowPoints),
+    stats: windowSeriesStats(windowPoints, "Comparable top-10 sample count and largest sample gap"),
+  };
 }
 
 function projectReport(report: RiskReport, poolAddresses: string[]) {
@@ -295,6 +374,7 @@ export interface WebExportOptions {
   scenarioDirectory: string;
   outputDirectory: string;
   pollerStatePath?: string;
+  pollResultsPath?: string;
   policy: RiskPolicy;
   evaluatedAt?: string;
 }
@@ -320,6 +400,33 @@ async function readCumulativeRequestCount(path: string): Promise<number | null> 
   }
 }
 
+async function readLastPoll(path: string): Promise<{ status: "success" | "failure" | "unknown"; at: string | null }> {
+  try {
+    const [contents, fileStat] = await Promise.all([
+      readFile(path, "utf8"),
+      stat(path),
+    ]);
+    const parsed: unknown = JSON.parse(contents);
+    if (typeof parsed === "object" && parsed !== null && "status" in parsed) {
+      const status = parsed.status;
+      if (status === "success" || status === "failure") {
+        const at = "at" in parsed && typeof parsed.at === "string"
+          ? parsed.at
+          : fileStat.mtime.toISOString();
+        return { status, at };
+      }
+    }
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return { status: "success", at: fileStat.mtime.toISOString() };
+    }
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return { status: "unknown", at: null };
+    }
+  }
+  return { status: "unknown", at: null };
+}
+
 export async function exportWebData(options: WebExportOptions): Promise<void> {
   const watchlist = (await readFile(options.watchlistPath, "utf8"))
     .split(/\r?\n/)
@@ -331,6 +438,9 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   const exportedAt = new Date().toISOString();
   const cumulativeRequests = await readCumulativeRequestCount(
     options.pollerStatePath ?? resolve(process.cwd(), ".exitguard", "poller-state.json"),
+  );
+  const lastPoll = await readLastPoll(
+    options.pollResultsPath ?? resolve(process.cwd(), ".exitguard", "poll-once-results.json"),
   );
   const liveTokens = [];
   let latestDataAt: string | null = null;
@@ -367,12 +477,20 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       liquiditySnapshots,
     }, options.policy, evaluatedAt);
     const projected = projectReport(report, poolAddresses);
+    const holderSeriesResult = holderSeries(holderSnapshots, tokenAddress, poolAddresses);
+    const liquiditySeriesResult = liquiditySeries(liquiditySnapshots, tokenAddress, poolAddresses);
+    const concentrationSeriesResult = comparableTop10Series(concentrationSnapshots, tokenAddress, poolAddresses);
     liveTokens.push({
       ...projected,
+      factorSeriesStats: {
+        holderTrend: holderSeriesResult.stats,
+        concentrationDrift: concentrationSeriesResult.stats,
+        liquidityDecay: liquiditySeriesResult.stats,
+      },
       series: {
-        holders: holderSeries(holderSnapshots, tokenAddress, poolAddresses),
-        liquidity: liquiditySeries(liquiditySnapshots, tokenAddress, poolAddresses),
-        top10Share: comparableTop10Series(concentrationSnapshots, tokenAddress, poolAddresses),
+        holders: holderSeriesResult.points,
+        liquidity: liquiditySeriesResult.points,
+        top10Share: concentrationSeriesResult.points,
       },
     });
   }
@@ -381,6 +499,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     exportedAt,
     dataAsOf: latestDataAt,
     tokensWatched: uniqueWatchlist.length,
+    lastPoll,
     ...(cumulativeRequests === null ? {} : { cumulativeRequests }),
     ...(hasAnySnapshot
       ? {

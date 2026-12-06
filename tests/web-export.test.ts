@@ -129,6 +129,10 @@ describe("static web data export", () => {
     const latest = Date.parse("2026-12-06T18:00:00.000Z");
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
     await writeFile(pollerStatePath, JSON.stringify({ requestsUsed: 321, tokens: {} }), "utf8");
+    const pollResultsPath = join(directory, "poll-once-results.json");
+    await writeFile(pollResultsPath, JSON.stringify([
+      { mint, verdict: "INSUFFICIENT_DATA" },
+    ]), "utf8");
 
     const evidence = (endpoint: string, fetchedAt: string): EvidenceContext => ({
       endpoint,
@@ -181,6 +185,7 @@ describe("static web data export", () => {
       watchlistPath,
       snapshotRoot,
       pollerStatePath,
+      pollResultsPath,
       scenarioDirectory: join(process.cwd(), "scenarios"),
       outputDirectory,
       policy,
@@ -189,7 +194,13 @@ describe("static web data export", () => {
     const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
       tokensWatched: number;
       cumulativeRequests: number;
+      lastPoll: { status: "success" | "failure" | "unknown"; at: string | null };
       tokens: Array<{
+        factorSeriesStats: {
+          holderTrend: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
+          concentrationDrift: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
+          liquidityDecay: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
+        };
         series: {
           holders: Array<{
             timestamp: string;
@@ -218,9 +229,20 @@ describe("static web data export", () => {
     const token = summary.tokens[0]!;
     expect(summary.tokensWatched).toBe(1);
     expect(summary.cumulativeRequests).toBe(321);
+    expect(summary.lastPoll.status).toBe("success");
+    expect(summary.lastPoll.at).toBeTruthy();
     expect(token.series.holders.length).toBe(48);
     expect(token.series.liquidity.length).toBeLessThanOrEqual(48);
     expect(token.series.top10Share.length).toBeLessThanOrEqual(48);
+    expect(token.factorSeriesStats.holderTrend.sampleCount).toBeGreaterThan(0);
+    expect(token.factorSeriesStats.holderTrend.largestGapMinutes).toBeGreaterThan(0);
+    expect(token.factorSeriesStats.concentrationDrift.sampleCount).toBeGreaterThan(0);
+    expect(token.factorSeriesStats.liquidityDecay.sampleCount).toBeGreaterThan(0);
+    for (const stats of Object.values(token.factorSeriesStats)) {
+      expect(stats.sampleCount).toBeGreaterThanOrEqual(0);
+      expect(stats.largestGapMinutes).toBeGreaterThanOrEqual(0);
+      expect(stats.evidence).toBeInstanceOf(Array);
+    }
     for (const series of Object.values(token.series)) {
       for (const point of series) {
         expect(point.evidence.endpoint).not.toContain(mint);
@@ -246,5 +268,26 @@ describe("static web data export", () => {
         expect(content.slice(Math.max(0, match.index! - 12), match.index!)).toMatch(/href=["']$/);
       }
     }
+  });
+
+  it("includes the dark-theme toggle, live breach UI, replay panels, and terminal copy", async () => {
+    const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
+    const css = await readFile(join(process.cwd(), "web", "styles.css"), "utf8");
+    const app = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+
+    expect(html).toContain('id="theme-toggle"');
+    expect(html).toContain("Dry-run gate trace (SYNTHETIC) – tap to expand");
+    expect(app).toContain("localStorage.getItem");
+    expect(app).toContain("localStorage.setItem");
+    expect(app).toContain("cardSummary");
+    expect(app).toContain("not comparable");
+    expect(app).toContain("Verdict ${event?.verdict ?? \"UNAVAILABLE\"} (required: EXIT)");
+    expect(app).toContain("replay-exit-tag-bg");
+    expect(app).toContain("Waiting for comparable history");
+    expect(app).toContain("1200");
+    expect(css).toContain('--bg: #0D1117');
+    expect(css).toContain(':root[data-theme="light"]');
+    expect(css).toContain(".breach-tag");
+    expect(css).toContain(".replay-area-chart { display: block; width: 100%; min-width: 0;");
   });
 });

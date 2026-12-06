@@ -13,13 +13,17 @@
   <body>
     <header class="site-header" id="top">
       <a class="brand" href="#top" aria-label="ExitGuard home"><span class="brand-mark">E</span><span>EXITGUARD</span></a>
-      <p class="pitch">Structural risk signals for Solana token positions.</p>
+      <div class="header-actions">
+        <p class="pitch">Structural risk signals for Solana token positions.</p>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false">Light</button>
+      </div>
     </header>
 
     <section class="status-bar" aria-label="Export status">
       <div><span class="status-label">LAST EXPORT</span><time id="status-exported" class="mono">Unavailable</time></div>
       <div><span class="status-label">DATA AGE</span><span id="status-age" class="mono">Unavailable</span></div>
       <div><span class="status-label">TOKENS WATCHED</span><span id="status-tokens" class="mono">0</span></div>
+      <div><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono">unknown</span></div>
       <div id="request-count-wrap" hidden><span class="status-label">CUMULATIVE REQUESTS</span><span id="status-requests" class="mono"></span></div>
       <span id="stale-flag" class="stale-flag" hidden>STALE</span>
     </section>
@@ -37,7 +41,10 @@
           <div><p class="eyebrow">WATCHLIST</p><h2 id="live-title">Risk dashboard</h2></div>
           <span id="export-meta" class="source-note">Snapshot view</span>
         </div>
-        <div id="live-cards" class="card-grid" aria-live="polite"></div>
+        <div id="live-cards" class="card-grid skeleton-container" aria-live="polite" aria-busy="true">
+          <article class="skeleton-card"></article>
+          <article class="skeleton-card"></article>
+        </div>
       </section>
 
       <section aria-labelledby="replay-title" class="section replay-section">
@@ -57,7 +64,10 @@
           <label for="timeline-slider">MASTER SCRUBBER <span id="scrubber-position" class="mono"></span></label>
           <input id="timeline-slider" class="timeline-slider" type="range" min="0" max="0" value="0">
         </div>
-        <div id="replay-chart" class="replay-chart" aria-live="polite"></div>
+        <div id="replay-chart" class="replay-chart" aria-live="polite">
+          <div class="replay-skeleton skeleton-card"></div>
+          <div id="replay-tooltip" class="replay-tooltip" role="tooltip" hidden></div>
+        </div>
         <div id="replay-view" class="replay-card"></div>
         <div id="timeline-list" class="timeline-list"></div>
       </section>
@@ -70,7 +80,7 @@
         <p class="section-copy">A mocked quote is checked against the safety gates for the selected replay point. Every displayed amount and gate result is SYNTHETIC; live execution remains locked.</p>
         <ul id="gate-list" class="gate-list"></ul>
         <details class="dry-run-terminal">
-          <summary><span class="badge synthetic">SYNTHETIC DRY-RUN</span> Terminal gate trace</summary>
+          <summary>Dry-run gate trace (SYNTHETIC) – tap to expand</summary>
           <pre id="dry-run-log" class="terminal-output" aria-live="polite"></pre>
         </details>
       </section>
