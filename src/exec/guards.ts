@@ -16,9 +16,9 @@ const executionConfigSchema = z.object({
   }, "must be a valid Solana public key"),
   maxTradeUsd: z.number().finite().positive(),
   maxImpactPct: z.number().finite().nonnegative(),
-  maxSlippageBps: z.number().int().min(0).max(10_000),
+  maxSlippageBps: z.number().finite().int().min(0).max(10_000),
   cooldownHours: z.number().finite().positive(),
-  maxTradesPerDay: z.number().int().positive(),
+  maxTradesPerDay: z.number().finite().safe().int().positive(),
   stopFile: z.string().min(1),
 });
 
@@ -87,9 +87,9 @@ export interface ExitGateInput {
   report: RiskReport;
   mint: string;
   holdsMint: boolean;
-  tradeSizeUsd: number;
-  impactPct: number;
-  slippageBps: number;
+  tradeSizeUsd?: number | undefined;
+  impactPct?: number | undefined;
+  slippageBps?: number | undefined;
   config: ExecutionConfig;
   state: ExecutionState;
   now?: number;
@@ -98,29 +98,54 @@ export interface ExitGateInput {
 
 export function assessExitGates(input: ExitGateInput): GateCheck[] {
   const now = input.now ?? Date.now();
+  const validNow = Number.isFinite(now) && Number.isFinite(new Date(now).getTime());
+  const validTradeTimestamps = input.state.trades.every((trade) =>
+    Number.isFinite(Date.parse(trade.executedAt))
+  );
   const utcDayStart = new Date(now);
   utcDayStart.setUTCHours(0, 0, 0, 0);
-  const todayTrades = input.state.trades.filter((trade) =>
+  const todayTrades = validNow ? input.state.trades.filter((trade) =>
     Date.parse(trade.executedAt) >= utcDayStart.getTime() &&
     Date.parse(trade.executedAt) <= now
-  );
+  ) : [];
   const lastMintTrade = input.state.trades
     .filter((trade) => trade.mint === input.mint)
     .map((trade) => Date.parse(trade.executedAt))
     .filter(Number.isFinite)
     .sort((left, right) => right - left)[0];
-  const cooldownPassed = lastMintTrade === undefined ||
-    now - lastMintTrade >= input.config.cooldownHours * 60 * 60 * 1000;
+  const validCooldown = Number.isFinite(input.config.cooldownHours) &&
+    input.config.cooldownHours > 0;
+  const cooldownPassed = validNow && validTradeTimestamps && validCooldown &&
+    (lastMintTrade === undefined ||
+      now - lastMintTrade >= input.config.cooldownHours * 60 * 60 * 1000);
+  const validTradeSizeLimit = Number.isFinite(input.config.maxTradeUsd) &&
+    input.config.maxTradeUsd > 0;
+  const validImpactLimit = Number.isFinite(input.config.maxImpactPct) &&
+    input.config.maxImpactPct >= 0;
+  const validSlippageLimit = Number.isInteger(input.config.maxSlippageBps) &&
+    input.config.maxSlippageBps >= 0 && input.config.maxSlippageBps <= 10_000;
+  const validTradeSize = typeof input.tradeSizeUsd === "number" &&
+    Number.isFinite(input.tradeSizeUsd) && input.tradeSizeUsd > 0;
+  const validImpact = typeof input.impactPct === "number" &&
+    Number.isFinite(input.impactPct);
+  const validSlippage = typeof input.slippageBps === "number" &&
+    Number.isInteger(input.slippageBps) && input.slippageBps >= 0 &&
+    input.slippageBps <= 10_000;
+  const validDailyLimit = Number.isSafeInteger(input.config.maxTradesPerDay) &&
+    input.config.maxTradesPerDay > 0;
+  const tradeSizeUsd = input.tradeSizeUsd;
+  const impactPct = input.impactPct;
+  const slippageBps = input.slippageBps;
 
   return [
     { name: "risk verdict is EXIT", passed: input.report.verdict === "EXIT", actual: input.report.verdict, limit: "EXIT" },
     { name: "live execution enabled", passed: input.config.executeLive, actual: input.config.executeLive, limit: true },
     { name: "wallet holds mint", passed: input.holdsMint, actual: input.holdsMint, limit: true },
-    { name: "trade size within MAX_TRADE_USD", passed: input.tradeSizeUsd <= input.config.maxTradeUsd, actual: input.tradeSizeUsd, limit: input.config.maxTradeUsd },
-    { name: "price impact within MAX_IMPACT_PCT", passed: input.impactPct <= input.config.maxImpactPct, actual: input.impactPct, limit: input.config.maxImpactPct },
-    { name: "slippage within MAX_SLIPPAGE_BPS", passed: input.slippageBps <= input.config.maxSlippageBps, actual: input.slippageBps, limit: input.config.maxSlippageBps },
-    { name: "mint cooldown elapsed", passed: cooldownPassed, actual: lastMintTrade === undefined ? "no previous trade" : new Date(lastMintTrade).toISOString(), limit: `${input.config.cooldownHours} hours` },
-    { name: "daily trade limit not reached", passed: todayTrades.length < input.config.maxTradesPerDay, actual: todayTrades.length, limit: input.config.maxTradesPerDay },
+    { name: "trade size within MAX_TRADE_USD", passed: validTradeSize && validTradeSizeLimit && typeof tradeSizeUsd === "number" && tradeSizeUsd <= input.config.maxTradeUsd, actual: tradeSizeUsd ?? "missing", limit: input.config.maxTradeUsd },
+    { name: "price impact within MAX_IMPACT_PCT", passed: validImpact && validImpactLimit && typeof impactPct === "number" && Math.abs(impactPct) <= input.config.maxImpactPct, actual: impactPct ?? "missing", limit: input.config.maxImpactPct },
+    { name: "slippage within MAX_SLIPPAGE_BPS", passed: validSlippage && validSlippageLimit && typeof slippageBps === "number" && slippageBps <= input.config.maxSlippageBps, actual: slippageBps ?? "missing", limit: input.config.maxSlippageBps },
+    { name: "mint cooldown elapsed", passed: cooldownPassed, actual: !validNow ? "invalid evaluation time" : lastMintTrade === undefined ? "no previous trade" : new Date(lastMintTrade).toISOString(), limit: `${input.config.cooldownHours} hours` },
+    { name: "daily trade limit not reached", passed: validNow && validTradeTimestamps && validDailyLimit && todayTrades.length < input.config.maxTradesPerDay, actual: !validNow ? "invalid evaluation time" : !validTradeTimestamps ? "invalid trade timestamp" : todayTrades.length, limit: input.config.maxTradesPerDay },
     { name: "STOP file absent", passed: !input.stopFileExists, actual: input.stopFileExists, limit: false },
   ];
 }

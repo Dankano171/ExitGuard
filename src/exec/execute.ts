@@ -57,13 +57,25 @@ export async function executeExit(
   const stateStore = options.stateStore ?? new ExecutionStateStore();
   const state = options.state ?? await stateStore.read();
   const stopFileExists = await fileExists(options.config.stopFile);
+  const tradeSizeUsd = combinePositiveAmounts(
+    options.quote.tradeSizeUsd,
+    options.built.tradeSizeUsd,
+  );
+  const impactPct = combineAbsolutePercentages(
+    options.quote.impactPct,
+    options.built.impactPct,
+  );
+  const slippageBps = combineSlippageBps(
+    options.quote.slippageBps,
+    options.built.slippageBps,
+  );
   const checks = assessExitGates({
     report: options.report,
     mint: options.mint,
     holdsMint: options.holdsMint,
-    tradeSizeUsd: options.built.tradeSizeUsd,
-    impactPct: Math.max(options.quote.impactPct, options.built.impactPct),
-    slippageBps: Math.max(options.quote.slippageBps, options.built.slippageBps),
+    tradeSizeUsd,
+    impactPct,
+    slippageBps,
     config: options.config,
     state,
     now: now.getTime(),
@@ -131,6 +143,23 @@ export async function executeExit(
     signature: sent.signature,
     memoSignature: sent.memoSignature,
   };
+}
+
+function combinePositiveAmounts(...values: number[]): number {
+  if (!values.every((value) => Number.isFinite(value) && value > 0)) return Number.NaN;
+  return Math.max(...values);
+}
+
+function combineAbsolutePercentages(...values: number[]): number {
+  if (!values.every(Number.isFinite)) return Number.NaN;
+  return Math.max(...values.map((value) => Math.abs(value)));
+}
+
+function combineSlippageBps(...values: number[]): number {
+  if (!values.every((value) =>
+    Number.isInteger(value) && value >= 0 && value <= 10_000
+  )) return Number.NaN;
+  return Math.max(...values);
 }
 
 async function fileExists(path: string): Promise<boolean> {

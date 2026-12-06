@@ -108,6 +108,21 @@ describe("executeExit", () => {
     expect(sendLive).not.toHaveBeenCalled();
   });
 
+  it("does not let a valid build impact mask an invalid or excessive order impact", async () => {
+    for (const impactPct of [-5, Number.NaN]) {
+      const result = await executeExit(options({
+        config: { ...config, executeLive: true },
+        quote: { ...quote, impactPct },
+        loadSecret: () => "never-read",
+        sendLive: vi.fn(),
+      }));
+      expect(result.status).toBe("refused");
+      expect(result.checks.find((check) =>
+        check.name === "price impact within MAX_IMPACT_PCT"
+      )?.passed).toBe(false);
+    }
+  });
+
   it("checks the STOP file on disk and refuses before loading the secret", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-stop-"));
     const stopFile = join(directory, "STOP");

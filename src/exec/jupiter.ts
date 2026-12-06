@@ -43,9 +43,9 @@ const quoteSchema = z.object({
   outputMint: z.string(),
   inAmount: z.string(),
   outAmount: z.string(),
-  outUsdValue: z.number().optional(),
-  priceImpact: z.number(),
-  slippageBps: z.number(),
+  outUsdValue: z.number().finite().nonnegative().optional(),
+  priceImpact: z.number().finite(),
+  slippageBps: z.number().finite().int().min(0).max(10_000),
   routePlan: z.array(routeSchema),
 });
 
@@ -64,7 +64,7 @@ const buildSchema = z.object({
   outputMint: z.string(),
   inAmount: z.string(),
   outAmount: z.string(),
-  slippageBps: z.number(),
+  slippageBps: z.number().finite().int().min(0).max(10_000),
   priceImpactPct: z.string(),
   routePlan: z.array(routeSchema),
   computeBudgetInstructions: z.array(instructionSchema),

@@ -73,7 +73,7 @@ describe("Jupiter V2 exit requests", () => {
       inAmount: "1000000",
       outAmount: "1400000",
       slippageBps: 100,
-      priceImpactPct: "0.001",
+      priceImpactPct: "-0.012",
       routePlan: [{ swapInfo: { label: "Raydium" } }],
       computeBudgetInstructions: [],
       setupInstructions: [],
@@ -100,7 +100,9 @@ describe("Jupiter V2 exit requests", () => {
       fetchImpl,
     );
 
-    expect(built.impactPct).toBe(0.2);
+    expect(built.impactPct).toBe(1.2);
+    expect(built.tradeSizeUsd).toBe(1.5);
+    expect(built.slippageBps).toBe(100);
     expect(built.transaction.serialize().byteLength).toBeLessThanOrEqual(1232);
     expect(built.evidence.some((item) => item.jsonPointer === "/priceImpactPct")).toBe(true);
     expect(finalizeExitTx(built, 100_000).transaction).toBeDefined();

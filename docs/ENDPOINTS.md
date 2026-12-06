@@ -65,6 +65,23 @@ The current official Jupiter documentation was rechecked on 2026-12-06. ExitGuar
 
 Both Jupiter requests send the key only in the `x-api-key` header. `JUPITER_API_KEY` must be obtained from the [Jupiter Developer Portal](https://developers.jup.ag/portal). The key is never put in request parameters, logs, or surfaced error bodies.
 
+### Read-only quote test: live response
+
+`npm run quote-test -- <mint> <usd>` is a wallet-free, read-only quote probe. It fetches the token's price and decimals, computes the approximate raw token amount for the requested USD value, then makes exactly one quote-only Swap V2 `/order` request. It sends no `taker`, so no transaction is requested; it never calls `/build`, simulation, signing, or a send endpoint. A configured `JUPITER_API_KEY` is sent in `x-api-key`; the key is optional for testing under Jupiter's documented keyless limits. One invocation made two HTTP requests total (one `/price/v3`, one `/swap/v2/order`) and returned a route.
+
+Live probe run: 2026-12-06 using mint `Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump` and a $10 target. It used the real Price V3 response's `usdPrice=0.008931529825804379` and `decimals=6` to request `1119629021` raw units (about `1119.629021` tokens). The real order returned price impact `-0.012792252298908836` and the route label `JupiterZ`. These figures are observed response data, not example constants; every invocation is dynamic.
+
+The verified response key sets from that run:
+
+| Response | Live keys observed | Difference from published docs |
+|---|---|---|
+| `/price/v3` token object | `blockId`, `createdAt`, `decimals`, `launchpad`, `liquidity`, `priceChange24h`, `usdPrice` | `launchpad` appeared in the live payload but is not in the published Price V3 response examples/field descriptions; the other observed keys are documented. |
+| `/swap/v2/order` | `feeBps`, `feeMint`, `gasless`, `guaranteedPrice`, `inAmount`, `inUsdValue`, `inputMint`, `jitOptimized`, `maker`, `mode`, `otherAmountThreshold`, `outAmount`, `outUsdValue`, `outputMint`, `platformFee`, `priceImpact`, `priceImpactPct`, `prioritizationFeeLamports`, `prioritizationFeePayer`, `quoteId`, `rentFeeLamports`, `rentFeePayer`, `requestId`, `routePlan`, `router`, `signatureFeeLamports`, `signatureFeePayer`, `slippageBps`, `swapMode`, `swapType`, `swapUsdValue`, `taker`, `totalTime`, `transaction` | `guaranteedPrice` and `jitOptimized` were present live but are not listed in the published Order response schema. All other observed top-level keys are listed in the current schema. The docs describe `priceImpactPct` as deprecated; the CLI displays `priceImpact`, which the docs define as percentage points. |
+| `/swap/v2/order` `routePlan[0]` | `bps`, `percent`, `swapInfo`, `usdValue` | Matches the documented route-step schema, including `usdValue`. |
+| `/swap/v2/order` `routePlan[0].swapInfo` | `ammKey`, `inAmount`, `inputMint`, `label`, `outAmount`, `outputMint` | Matches the documented swap-info schema. |
+
+This shape and the additional fields above are **VERIFIED for that single live response only**; they are not guaranteed fields for every route or mint. The command intentionally ignores unknown response fields. It prints only documented quote values and observed field names, never response headers or the API key. The observed `JupiterZ` route also confirms `/order` can select an RFQ route; that routing information was documented, not a schema surprise.
+
 The current Jupiter docs list these rate limits: keyless 0.5 requests/second and 30/minute; Free 1/second and 60/minute; Developer 10/second and 600/minute; Launch 50/second and 3,000/minute; Pro 150/second and 9,000/minute. The user's assigned plan and any portal firewall overrides are **UNVERIFIED**. The official rate-limit docs name `x-ratelimit-remaining`, `x-ratelimit-current`, and `x-ratelimit-reset`; they appear on successful and 429 responses when applicable. ExitGuard does not log or persist these Jupiter response headers.
 
 The official plans/credits docs list `/swap/v2/order` and `/swap/v2/build` at 1 credit each; `/swap/v2/execute` costs 0 credits. ExitGuard does not call `/execute`; the two quote/build requests therefore cost 2 Jupiter credits per guarded attempt, excluding retries (none are configured). Free tier credits are unlimited but rate-limited; paid-tier credit allowance depends on the plan.

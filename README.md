@@ -61,6 +61,14 @@ Candidate discovery filters pools to $100,000–$3,000,000 liquidity, $30,000–
 
 ## Guarded exit (Phase 3)
 
+Get a wallet-free, read-only quote for approximately a USD amount of a mint into USDC:
+
+```sh
+npm run quote-test -- <mint> <usd>
+```
+
+The quote test uses Jupiter Price V3 once to estimate token units and then makes exactly one quote-only Swap V2 `/order` request. It makes no wallet lookup, build, simulation, signing, or send. It prints the request count (two total requests when successful).
+
 Run a live risk check and prepare an exit quote. The default is dry-run: it reads the configured wallet balance, gets a Jupiter quote and build, simulates the transaction, prints each guard, then stops without signing or sending:
 
 ```sh

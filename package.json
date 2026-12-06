@@ -13,6 +13,7 @@
     "poll:once": "tsx scripts/poll-once.ts",
     "replay": "tsx scripts/replay.ts",
     "guard": "tsx scripts/guard.ts",
+    "quote-test": "tsx scripts/quote-test.ts",
     "verify-report": "tsx scripts/verify-report.ts",
     "candidates": "tsx scripts/candidates.ts",
     "ws-check": "tsx scripts/ws-check.ts",
