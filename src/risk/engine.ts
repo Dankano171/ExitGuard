@@ -14,6 +14,7 @@ import type {
 import type { RiskPolicy } from "./policy.js";
 
 export type RiskVerdict = "SAFE" | "WATCH" | "EXIT" | "INSUFFICIENT_DATA";
+export type FactorStatus = "AVAILABLE" | "UNAVAILABLE";
 
 export interface RiskReport {
   tokenAddress: string;
@@ -36,8 +37,11 @@ export interface RiskReport {
     minimumHolderHistoryHours: Evidenced<number>;
     minimumPointHistoryHours: Evidenced<number>;
     minimumPointSnapshots: Evidenced<number>;
+    minimumAvailableFactors: Evidenced<number>;
   };
   holderTrend: {
+    status: FactorStatus;
+    unavailableReason: string | null;
     firstPoint: RiskPoint | null;
     lastPoint: RiskPoint | null;
     slopePerHour: Evidenced<number> | null;
@@ -49,6 +53,8 @@ export interface RiskReport {
     breached: boolean;
   };
   concentrationDrift: {
+    status: FactorStatus;
+    unavailableReason: string | null;
     firstPoint: RiskPoint | null;
     lastPoint: RiskPoint | null;
     changeTop10PctPoints: Evidenced<number> | null;
@@ -57,6 +63,8 @@ export interface RiskReport {
     breached: boolean;
   };
   liquidityDecay: {
+    status: FactorStatus;
+    unavailableReason: string | null;
     firstPoint: RiskPoint | null;
     lastPoint: RiskPoint | null;
     poolAddress: Evidenced<string> | null;
@@ -92,6 +100,8 @@ export interface FactorCoverage {
   hours: Evidenced<number>;
   minimumHours: Evidenced<number>;
   sufficient: boolean;
+  status: FactorStatus;
+  unavailableReason: string | null;
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -414,17 +424,65 @@ export function evaluateRisk(
       "/minimumPointSnapshots",
       evaluatedAt,
     ),
+    minimumAvailableFactors: policyMetric(
+      policy.minimumAvailableFactors,
+      "/minimumAvailableFactors",
+      evaluatedAt,
+    ),
+  };
+  const factorReasons = {
+    holderTrend: [
+      ...(holders.length < 2 || holderSpanHours < policy.minimumHolderHistoryHours
+        ? [`Holder history is ${holderHistoryHours.toFixed(1)}h; ${policy.minimumHolderHistoryHours}h is required`]
+        : []),
+      ...(!asOf24 || change24h === undefined
+        ? [`No holder sample within ${policy.maximumHolderAnchorGapHours}h of the 24-hour comparison point`]
+        : []),
+      ...(!asOf72 || change72h === undefined
+        ? [`No holder sample within ${policy.maximumHolderAnchorGapHours}h of the 72-hour comparison point`]
+        : []),
+      ...(slope === undefined ? ["Holder trend slope is not computable"] : []),
+    ],
+    concentrationDrift: [
+      ...(concentrationSnapshots.length < policy.minimumPointSnapshots
+        ? [`Concentration needs ${policy.minimumPointSnapshots} snapshots; found ${concentrationSnapshots.length}`]
+        : []),
+      ...(concentrationHistoryHours < policy.minimumPointHistoryHours
+        ? [`Concentration history is ${concentrationHistoryHours.toFixed(1)}h; ${policy.minimumPointHistoryHours}h is required`]
+        : []),
+      ...(concentrations.length < policy.minimumPointSnapshots
+        ? [`Comparable concentration samples need the same 10 holders; found ${concentrations.length}`]
+        : []),
+      ...(concentrationSpanHours < policy.minimumPointHistoryHours
+        ? [`Comparable concentration history is ${concentrationSpanHours.toFixed(1)}h; ${policy.minimumPointHistoryHours}h is required`]
+        : []),
+      ...(!concentrationResult.latestComplete && concentrationSnapshots.length > 0
+        ? ["Latest top-holder response is missing one or more holders from the comparison cohort"]
+        : []),
+      ...(concentrationChange === undefined ? ["Concentration change is not computable"] : []),
+    ],
+    liquidityDecay: [
+      ...(liquidities.length < policy.minimumPointSnapshots
+        ? [`Liquidity needs ${policy.minimumPointSnapshots} snapshots for the pinned pool; found ${liquidities.length}`]
+        : []),
+      ...(liquidityHistoryHours < policy.minimumPointHistoryHours
+        ? [`Pinned-pool liquidity history is ${liquidityHistoryHours.toFixed(1)}h; ${policy.minimumPointHistoryHours}h is required`]
+        : []),
+      ...(liquidityChange === undefined ? ["Pinned-pool reserve change is not computable"] : []),
+    ],
   };
   const coverage = {
     sufficient: false,
-    reasons: [] as string[],
+    reasons: Object.entries(factorReasons).flatMap(([factor, reasons]) =>
+      reasons.map((reason) => `${factor}: ${reason}`),
+    ),
     factors: {
       holderTrend: {
         hours: measured(holderHistoryHours, coverageEvidence),
         minimumHours: policySource.minimumHolderHistoryHours,
-        sufficient: holders.length >= 2 &&
-          holderHistoryHours >= policy.minimumHolderHistoryHours &&
-          Boolean(asOf24 && change24h !== undefined && asOf72 && change72h !== undefined),
+        sufficient: factorReasons.holderTrend.length === 0,
+        status: factorReasons.holderTrend.length === 0 ? "AVAILABLE" as const : "UNAVAILABLE" as const,
+        unavailableReason: factorReasons.holderTrend.join("; ") || null,
       },
       concentrationDrift: {
         hours: measured(concentrationHistoryHours, coverageEvidence),
@@ -433,11 +491,9 @@ export function evaluateRisk(
           "/minimumPointHistoryHours",
           evaluatedAt,
         ),
-        sufficient: concentrationSnapshots.length >= policy.minimumPointSnapshots &&
-          concentrationHistoryHours >= policy.minimumPointHistoryHours &&
-          concentrations.length >= policy.minimumPointSnapshots &&
-          concentrationSpanHours >= policy.minimumPointHistoryHours &&
-          concentrationResult.latestComplete,
+        sufficient: factorReasons.concentrationDrift.length === 0,
+        status: factorReasons.concentrationDrift.length === 0 ? "AVAILABLE" as const : "UNAVAILABLE" as const,
+        unavailableReason: factorReasons.concentrationDrift.join("; ") || null,
       },
       liquidityDecay: {
         hours: measured(liquidityHistoryHours, coverageEvidence),
@@ -446,8 +502,9 @@ export function evaluateRisk(
           "/minimumPointHistoryHours",
           evaluatedAt,
         ),
-        sufficient: liquidities.length >= policy.minimumPointSnapshots &&
-          liquidityHistoryHours >= policy.minimumPointHistoryHours,
+        sufficient: factorReasons.liquidityDecay.length === 0,
+        status: factorReasons.liquidityDecay.length === 0 ? "AVAILABLE" as const : "UNAVAILABLE" as const,
+        unavailableReason: factorReasons.liquidityDecay.join("; ") || null,
       },
     },
     holderHistoryHours: measured(holderSpanHours, coverageEvidence),
@@ -462,65 +519,8 @@ export function evaluateRisk(
     ),
     ...policySource,
   };
-
-  if (holders.length < 2 || holderSpanHours < policy.minimumHolderHistoryHours) {
-    coverage.reasons.push(
-      `Holder history is ${holderHistoryHours.toFixed(1)}h; ` +
-      `${policy.minimumHolderHistoryHours}h is required`,
-    );
-  }
-  if (!asOf24 || change24h === undefined) {
-    coverage.reasons.push(
-      `No holder sample within ${policy.maximumHolderAnchorGapHours}h of the 24-hour comparison point`,
-    );
-  }
-  if (!asOf72 || change72h === undefined) {
-    coverage.reasons.push(
-      `No holder sample within ${policy.maximumHolderAnchorGapHours}h of the 72-hour comparison point`,
-    );
-  }
-  if (
-    concentrationSnapshots.length < policy.minimumPointSnapshots
-  ) {
-    coverage.reasons.push(
-      `Concentration needs ${policy.minimumPointSnapshots} snapshots; found ${concentrationSnapshots.length}`,
-    );
-  }
-  if (concentrationHistoryHours < policy.minimumPointHistoryHours) {
-    coverage.reasons.push(
-      `Concentration history is ${concentrationHistoryHours.toFixed(1)}h; ` +
-      `${policy.minimumPointHistoryHours}h is required`,
-    );
-  }
-  if (concentrations.length < policy.minimumPointSnapshots) {
-    coverage.reasons.push(
-      `Comparable concentration samples need the same 10 holders; found ${concentrations.length}`,
-    );
-  }
-  if (concentrationSpanHours < policy.minimumPointHistoryHours) {
-    coverage.reasons.push(
-      `Comparable concentration history is ${concentrationSpanHours.toFixed(1)}h; ` +
-      `${policy.minimumPointHistoryHours}h is required`,
-    );
-  }
-  if (!concentrationResult.latestComplete && concentrationSnapshots.length > 0) {
-    coverage.reasons.push(
-      "Latest top-holder response is missing one or more holders from the comparison cohort",
-    );
-  }
-  if (liquidities.length < policy.minimumPointSnapshots) {
-    coverage.reasons.push(
-      `Liquidity needs ${policy.minimumPointSnapshots} snapshots for the pinned pool; found ${liquidities.length}`,
-    );
-  }
-  if (liquidityHistoryHours < policy.minimumPointHistoryHours) {
-    coverage.reasons.push(
-      `Pinned-pool liquidity history is ${liquidityHistoryHours.toFixed(1)}h; ` +
-      `${policy.minimumPointHistoryHours}h is required`,
-    );
-  }
-  coverage.sufficient = coverage.reasons.length === 0 &&
-    concentrationChange !== undefined && liquidityChange !== undefined && slope !== undefined;
+  coverage.sufficient = Object.values(coverage.factors)
+    .filter((factor) => factor.sufficient).length >= policy.minimumAvailableFactors;
 
   const holderEvidence = dedupeEvidence([
     ...(latestHolder?.evidence ?? []),
@@ -545,6 +545,8 @@ export function evaluateRisk(
     : null;
 
   const holderTrend = {
+    status: coverage.factors.holderTrend.status,
+    unavailableReason: coverage.factors.holderTrend.unavailableReason,
     firstPoint: toRiskPoint(holderWindow[0]),
     lastPoint: toRiskPoint(latestHolder),
     slopePerHour: slope === undefined ? null : measured(slope, holderEvidence),
@@ -566,6 +568,8 @@ export function evaluateRisk(
       (change72h !== undefined && change72h <= policy.thresholds.holderDecline72hPct),
   };
   const concentrationDrift = {
+    status: coverage.factors.concentrationDrift.status,
+    unavailableReason: coverage.factors.concentrationDrift.unavailableReason,
     firstPoint: toRiskPoint(oldestConcentration),
     lastPoint: toRiskPoint(latestConcentration),
     changeTop10PctPoints: concentrationChange === undefined
@@ -585,6 +589,8 @@ export function evaluateRisk(
       concentrationChange >= policy.thresholds.concentrationIncreasePctPoints,
   };
   const liquidityDecay = {
+    status: coverage.factors.liquidityDecay.status,
+    unavailableReason: coverage.factors.liquidityDecay.unavailableReason,
     firstPoint: toRiskPoint(oldestLiquidity),
     lastPoint: toRiskPoint(latestLiquidity),
     poolAddress: latestLiquiditySnapshot?.poolAddress ?? null,
@@ -605,24 +611,25 @@ export function evaluateRisk(
       liquidityChange <= policy.thresholds.liquidityDecayPct,
   };
 
-  const knownBreaches = [
-    holderTrend.breached,
-    concentrationDrift.breached,
-    liquidityDecay.breached,
+  const knownFactors = [
+    { available: coverage.factors.holderTrend.sufficient, breached: holderTrend.breached },
+    { available: coverage.factors.concentrationDrift.sufficient, breached: concentrationDrift.breached },
+    { available: coverage.factors.liquidityDecay.sufficient, breached: liquidityDecay.breached },
   ];
-  const score = knownBreaches.reduce((total, breached, index) => {
-    if (!breached) return total;
+  const score = knownFactors.reduce((total, factor, index) => {
+    if (!factor.available || !factor.breached) return total;
     return total + [
       policy.weights.holderTrend,
       policy.weights.concentrationDrift,
       policy.weights.liquidityDecay,
     ][index]!;
   }, 0);
+  const availableBreaches = knownFactors.filter((factor) => factor.available && factor.breached).length;
   const verdict: RiskVerdict = !coverage.sufficient
     ? "INSUFFICIENT_DATA"
-    : knownBreaches.filter(Boolean).length >= 2
+    : availableBreaches >= 2
       ? "EXIT"
-      : knownBreaches.some(Boolean)
+      : availableBreaches === 1
         ? "WATCH"
         : "SAFE";
 
@@ -643,6 +650,7 @@ export function evaluateRisk(
     ...coverage.minimumHolderHistoryHours.evidence,
     ...coverage.minimumPointHistoryHours.evidence,
     ...coverage.minimumPointSnapshots.evidence,
+    ...coverage.minimumAvailableFactors.evidence,
     ...coverage.factors.holderTrend.minimumHours.evidence,
     ...coverage.factors.concentrationDrift.minimumHours.evidence,
     ...coverage.factors.liquidityDecay.minimumHours.evidence,

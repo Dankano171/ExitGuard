@@ -35,28 +35,20 @@ function factorLine(
   last: RiskPoint | null,
   computed: Array<[string, Evidenced<number> | null, string]>,
   threshold: Array<[string, Evidenced<number>]>,
+  status: "AVAILABLE" | "UNAVAILABLE",
+  unavailableReason: string | null,
 ): string {
-  const points = [first, last].filter((point): point is RiskPoint => point !== null);
-  const evidence = points.flatMap((point) => [
-    ...point.ts.evidence,
-    ...point.value.evidence,
-  ]);
-  evidence.push(...threshold.flatMap(([, value]) => value.evidence));
-  const compactEvidence = [...new Map(
-    evidence.map((item) => [
-      `${item.endpoint}|${item.fetchedAt}|${item.jsonPointer}`,
-      item,
-    ]),
-  ).values()];
-  const endpoint = points[0]?.value.evidence[0]?.endpoint ?? "unavailable";
+  const endpoint = first?.value.evidence[0]?.endpoint ??
+    last?.value.evidence[0]?.endpoint ??
+    threshold[0]?.[1].evidence[0]?.endpoint ??
+    "unavailable";
   const valueText = computed
     .map(([label, value, unit]) => `${label}=${nullableMetric(value, unit)}`)
     .join(", ");
   const thresholdText = threshold.map(([label, value]) => `${label}=${value.value}`).join(", ");
   return [
-    `${name} | metric=${metric} | first=${dataPoint(first)} | last=${dataPoint(last)}`,
+    `${name} | ${status}${unavailableReason ? `: ${unavailableReason}` : ""} | metric=${metric} | first=${dataPoint(first)} | last=${dataPoint(last)}`,
     `  computed=[${valueText}] | threshold=[${thresholdText}] | endpoint=${endpoint}`,
-    `  evidence=${evidenceRefs(compactEvidence) || "unavailable"}`,
   ].join("\n");
 }
 
@@ -69,8 +61,8 @@ export function renderCompactReport(
     `Token: ${report.tokenAddress}`,
     `Verdict: ${report.verdict}`,
     `Evaluated: ${report.evaluatedAt}`,
+    `Factors used: ${Object.entries(report.coverage.factors).filter(([, factor]) => factor.sufficient).map(([name]) => name).join(", ") || "none"}; unavailable: ${Object.entries(report.coverage.factors).filter(([, factor]) => !factor.sufficient).map(([name]) => name).join(", ") || "none"}.`,
     `Coverage: holder ${report.coverage.factors.holderTrend.hours.value.toFixed(1)}h / ${report.coverage.factors.holderTrend.minimumHours.value}h minimum; concentration ${report.coverage.factors.concentrationDrift.hours.value.toFixed(1)}h / ${report.coverage.factors.concentrationDrift.minimumHours.value}h minimum; liquidity ${report.coverage.factors.liquidityDecay.hours.value.toFixed(1)}h / ${report.coverage.factors.liquidityDecay.minimumHours.value}h minimum.`,
-    ...report.coverage.reasons.map((reason) => `Missing: ${reason}`),
     factorLine(
       "Holder trend",
       "holder count",
@@ -85,6 +77,8 @@ export function renderCompactReport(
         ["24h decline", report.holderTrend.threshold24hPct],
         ["72h decline", report.holderTrend.threshold72hPct],
       ],
+      report.holderTrend.status,
+      report.holderTrend.unavailableReason,
     ),
     factorLine(
       "Concentration drift",
@@ -93,6 +87,8 @@ export function renderCompactReport(
       report.concentrationDrift.lastPoint,
       [["top10 change", report.concentrationDrift.changeTop10PctPoints, " pp"]],
       [["increase", report.concentrationDrift.thresholdPctPoints]],
+      report.concentrationDrift.status,
+      report.concentrationDrift.unavailableReason,
     ),
     factorLine(
       "Liquidity decay",
@@ -101,6 +97,8 @@ export function renderCompactReport(
       report.liquidityDecay.lastPoint,
       [["reserve change", report.liquidityDecay.changeReservePct, "%"]],
       [["decay", report.liquidityDecay.thresholdPct]],
+      report.liquidityDecay.status,
+      report.liquidityDecay.unavailableReason,
     ),
     attribution,
   ];

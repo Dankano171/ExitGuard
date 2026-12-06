@@ -5,6 +5,7 @@ const policySchema = z.object({
   minimumHolderHistoryHours: z.number().positive(),
   minimumPointHistoryHours: z.number().positive(),
   minimumPointSnapshots: z.number().int().min(2),
+  minimumAvailableFactors: z.number().int().min(1).max(3),
   maximumHolderAnchorGapHours: z.number().positive(),
   thresholds: z.object({
     holderDecline24hPct: z.number().negative(),

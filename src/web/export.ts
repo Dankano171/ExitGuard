@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { replayScenario, scenarioSchema } from "../replay/replay.js";
 import { evaluateRisk, type RiskReport } from "../risk/engine.js";
 import type { RiskPolicy } from "../risk/policy.js";
+import type { ConcentrationSnapshot, Evidence, HolderSnapshot, LiquiditySnapshot } from "../data/types.js";
 import { SnapshotStore, validateSolanaAddress } from "../store/snapshot-store.js";
 
 interface EvidenceReference {
@@ -10,16 +11,25 @@ interface EvidenceReference {
   params: Record<string, string>;
   timestamp: string;
   metric: string;
-  value: number | string | null;
+  parsedValue: number | string | null;
+  derivation: string;
 }
 
 interface EvidenceMeasurement {
   metric: string;
   value: number | string | null;
-  evidence: Array<{ endpoint: string; paramsWithoutKey: Record<string, string>; fetchedAt: string }>;
+  evidence: Evidence[];
+}
+
+interface SeriesPoint {
+  timestamp: string;
+  value: number;
+  evidence: EvidenceReference;
 }
 
 function evidenceReferences(
+  tokenAddress: string,
+  poolAddresses: string[],
   ...collections: Array<EvidenceMeasurement[]>
 ): EvidenceReference[] {
   const found = new Map<string, EvidenceReference>();
@@ -27,11 +37,12 @@ function evidenceReferences(
     for (const measured of collection) {
       for (const item of measured.evidence) {
         const reference = {
-          endpoint: item.endpoint,
+          endpoint: endpointTemplate(item.endpoint, tokenAddress, poolAddresses),
           params: item.paramsWithoutKey,
           timestamp: item.fetchedAt,
           metric: measured.metric,
-          value: measured.value,
+          parsedValue: measured.value,
+          derivation: derivationFor(measured.metric),
         };
         found.set(JSON.stringify(reference), reference);
       }
@@ -40,10 +51,147 @@ function evidenceReferences(
   return [...found.values()];
 }
 
-function projectReport(report: RiskReport) {
+function endpointTemplate(endpoint: string, tokenAddress: string, poolAddresses: string[]): string {
+  let path = endpoint;
+  if (/^https?:\/\//i.test(path)) {
+    path = new URL(path).pathname;
+  }
+  path = path.split(tokenAddress).join("{token_address}");
+  for (const address of poolAddresses) {
+    path = path.split(address).join("{pool_address}");
+  }
+  return path;
+}
+
+function derivationFor(metric: string): string {
+  if (metric.includes("24h holder change")) return "Latest count versus the holder-chart sample nearest 24 hours earlier; percent change.";
+  if (metric.includes("72h holder change")) return "Latest count versus the holder-chart sample nearest 72 hours earlier; percent change.";
+  if (metric.includes("holder slope")) return "Linear-regression slope across holder-chart samples in the comparison window.";
+  if (metric.includes("holder history")) return "Latest holder-chart timestamp minus earliest holder-chart timestamp.";
+  if (metric.includes("top-10 concentration change")) return "Difference between sums for the same ten eligible wallet addresses at both endpoints.";
+  if (metric.includes("pool reserve change")) return "Latest reserve minus the earliest reserve for the pinned pool, divided by the earliest reserve.";
+  if (metric.includes("liquidity history")) return "Latest pinned-pool snapshot timestamp minus earliest pinned-pool snapshot timestamp.";
+  if (metric.includes("pinned pool")) return "Pool selected at first sight and held constant for this token's liquidity history.";
+  if (metric.includes("threshold")) return "Configured deterministic policy threshold.";
+  if (metric.includes("coverage")) return "Elapsed time between comparable stored observations.";
+  return "Parsed or computed value used by the deterministic risk report.";
+}
+
+function referenceFor(
+  evidence: Evidence[],
+  tokenAddress: string,
+  poolAddresses: string[],
+  metric: string,
+  parsedValue: number,
+  derivation: string,
+): EvidenceReference {
+  const source = evidence[0];
+  return {
+    endpoint: endpointTemplate(source?.endpoint ?? "unavailable", tokenAddress, poolAddresses),
+    params: source?.paramsWithoutKey ?? {},
+    timestamp: source?.fetchedAt ?? "unavailable",
+    metric,
+    parsedValue,
+    derivation,
+  };
+}
+
+function downsample(points: SeriesPoint[], maximum = 48): SeriesPoint[] {
+  if (points.length <= maximum) return points;
+  return Array.from({ length: maximum }, (_, index) =>
+    points[Math.round(index * (points.length - 1) / (maximum - 1))]!,
+  );
+}
+
+function holderSeries(
+  snapshots: HolderSnapshot[],
+  tokenAddress: string,
+  poolAddresses: string[],
+): SeriesPoint[] {
+  const ordered = snapshots
+    .filter((snapshot) => Number.isFinite(Date.parse(snapshot.ts.value)))
+    .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
+  const latestTime = Date.parse(ordered.at(-1)?.ts.value ?? "");
+  const windowStart = latestTime - 72 * 60 * 60 * 1000;
+  return downsample(ordered
+    .filter((snapshot) => Date.parse(snapshot.ts.value) >= windowStart)
+    .map((snapshot) => ({
+      timestamp: snapshot.ts.value,
+      value: snapshot.holderCount.value,
+      evidence: referenceFor(
+        snapshot.holderCount.evidence,
+        tokenAddress,
+        poolAddresses,
+        "Holder count",
+        snapshot.holderCount.value,
+        "Parsed holder count from the holders-chart sample; no further transformation.",
+      ),
+    })));
+}
+
+function liquiditySeries(
+  snapshots: LiquiditySnapshot[],
+  tokenAddress: string,
+  poolAddresses: string[],
+): SeriesPoint[] {
+  const ordered = snapshots
+    .filter((snapshot) => Number.isFinite(Date.parse(snapshot.ts.value)))
+    .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
+  const pinnedPool = ordered.at(-1)?.poolAddress.value;
+  if (!pinnedPool) return [];
+  return downsample(ordered
+    .filter((snapshot) => snapshot.poolAddress.value === pinnedPool)
+    .map((snapshot) => ({
+      timestamp: snapshot.ts.value,
+      value: snapshot.reserveUsd.value,
+      evidence: referenceFor(
+        snapshot.reserveUsd.evidence,
+        tokenAddress,
+        poolAddresses,
+        "Pinned-pool reserve (USD)",
+        snapshot.reserveUsd.value,
+        "Parsed USD reserve for the pinned pool; no further transformation.",
+      ),
+    })));
+}
+
+function comparableTop10Series(
+  snapshots: ConcentrationSnapshot[],
+  tokenAddress: string,
+  poolAddresses: string[],
+): SeriesPoint[] {
+  const ordered = snapshots
+    .filter((snapshot) => Number.isFinite(Date.parse(snapshot.ts.value)))
+    .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
+  const cohortSnapshot = ordered.find((snapshot) => (snapshot.members?.value.length ?? 0) >= 10);
+  if (!cohortSnapshot?.members) return [];
+  const cohort = cohortSnapshot.members.value.slice(0, 10).map((member) => member.address);
+  return downsample(ordered.flatMap((snapshot) => {
+    if (!snapshot.members) return [];
+    const byAddress = new Map(snapshot.members.value.map((member) => [member.address, member]));
+    const cohortMembers = cohort.map((address) => byAddress.get(address));
+    if (cohortMembers.some((member) => member === undefined)) return [];
+    const share = cohortMembers.reduce((total, member) => total + (member?.percentage ?? 0), 0);
+    return [{
+      timestamp: snapshot.ts.value,
+      value: share,
+      evidence: referenceFor(
+        snapshot.members.evidence,
+        tokenAddress,
+        poolAddresses,
+        "Comparable top-10 share (%)",
+        share,
+        "Sum of the same ten eligible wallet addresses; snapshots missing any cohort member are omitted.",
+      ),
+    }];
+  }));
+}
+
+function projectReport(report: RiskReport, poolAddresses: string[]) {
   const holder = report.holderTrend;
   const concentration = report.concentrationDrift;
   const liquidity = report.liquidityDecay;
+  const tokenAddress = report.tokenAddress;
   return {
     tokenAddress: report.tokenAddress,
     evaluatedAt: report.evaluatedAt,
@@ -60,21 +208,29 @@ function projectReport(report: RiskReport) {
           hours: report.coverage.factors.holderTrend.hours.value,
           minimumHours: report.coverage.factors.holderTrend.minimumHours.value,
           sufficient: report.coverage.factors.holderTrend.sufficient,
+          status: report.coverage.factors.holderTrend.status,
+          unavailableReason: report.coverage.factors.holderTrend.unavailableReason,
         },
         concentrationDrift: {
           hours: report.coverage.factors.concentrationDrift.hours.value,
           minimumHours: report.coverage.factors.concentrationDrift.minimumHours.value,
           sufficient: report.coverage.factors.concentrationDrift.sufficient,
+          status: report.coverage.factors.concentrationDrift.status,
+          unavailableReason: report.coverage.factors.concentrationDrift.unavailableReason,
         },
         liquidityDecay: {
           hours: report.coverage.factors.liquidityDecay.hours.value,
           minimumHours: report.coverage.factors.liquidityDecay.minimumHours.value,
           sufficient: report.coverage.factors.liquidityDecay.sufficient,
+          status: report.coverage.factors.liquidityDecay.status,
+          unavailableReason: report.coverage.factors.liquidityDecay.unavailableReason,
         },
       },
     },
     factors: {
       holderTrend: {
+        status: holder.status,
+        unavailableReason: holder.unavailableReason,
         change24hPct: holder.change24hPct?.value ?? null,
         change72hPct: holder.change72hPct?.value ?? null,
         slopePerHour: holder.slopePerHour?.value ?? null,
@@ -83,7 +239,7 @@ function projectReport(report: RiskReport) {
           change72hPct: holder.threshold72hPct.value,
         },
         breached: holder.breached,
-        evidence: evidenceReferences(
+        evidence: evidenceReferences(tokenAddress, poolAddresses,
           [
             { metric: "24h holder change (%)", value: holder.change24hPct?.value ?? null, evidence: holder.change24hPct?.evidence ?? [] },
             { metric: "72h holder change (%)", value: holder.change72hPct?.value ?? null, evidence: holder.change72hPct?.evidence ?? [] },
@@ -95,10 +251,12 @@ function projectReport(report: RiskReport) {
         ),
       },
       concentrationDrift: {
+        status: concentration.status,
+        unavailableReason: concentration.unavailableReason,
         changeTop10PctPoints: concentration.changeTop10PctPoints?.value ?? null,
         thresholdPctPoints: concentration.thresholdPctPoints.value,
         breached: concentration.breached,
-        evidence: evidenceReferences(
+        evidence: evidenceReferences(tokenAddress, poolAddresses,
           [
             { metric: "top-10 concentration change (percentage points)", value: concentration.changeTop10PctPoints?.value ?? null, evidence: concentration.changeTop10PctPoints?.evidence ?? [] },
             { metric: "concentration threshold (percentage points)", value: concentration.thresholdPctPoints.value, evidence: concentration.thresholdPctPoints.evidence },
@@ -107,10 +265,12 @@ function projectReport(report: RiskReport) {
         ),
       },
       liquidityDecay: {
+        status: liquidity.status,
+        unavailableReason: liquidity.unavailableReason,
         changeReservePct: liquidity.changeReservePct?.value ?? null,
         thresholdPct: liquidity.thresholdPct.value,
         breached: liquidity.breached,
-        evidence: evidenceReferences(
+        evidence: evidenceReferences(tokenAddress, poolAddresses,
           [
             ...(liquidity.poolAddress
               ? [{
@@ -134,8 +294,30 @@ export interface WebExportOptions {
   snapshotRoot: string;
   scenarioDirectory: string;
   outputDirectory: string;
+  pollerStatePath?: string;
   policy: RiskPolicy;
   evaluatedAt?: string;
+}
+
+async function readCumulativeRequestCount(path: string): Promise<number | null> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    if (
+      typeof parsed !== "object" || parsed === null ||
+      !("requestsUsed" in parsed) ||
+      typeof parsed.requestsUsed !== "number" ||
+      !Number.isSafeInteger(parsed.requestsUsed) ||
+      parsed.requestsUsed < 0
+    ) {
+      throw new Error("Persisted poller state has no valid cumulative request count");
+    }
+    return parsed.requestsUsed;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export async function exportWebData(options: WebExportOptions): Promise<void> {
@@ -146,7 +328,12 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   const uniqueWatchlist = [...new Set(watchlist)];
   const snapshotStore = new SnapshotStore(options.snapshotRoot);
   const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
+  const exportedAt = new Date().toISOString();
+  const cumulativeRequests = await readCumulativeRequestCount(
+    options.pollerStatePath ?? resolve(process.cwd(), ".exitguard", "poller-state.json"),
+  );
   const liveTokens = [];
+  let latestDataAt: string | null = null;
   let hasAnySnapshot = false;
 
   for (const tokenAddress of uniqueWatchlist) {
@@ -163,33 +350,54 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     ) {
       hasAnySnapshot = true;
     }
+    const snapshotTimes = [
+      ...holderSnapshots.map((snapshot) => snapshot.ts.value),
+      ...concentrationSnapshots.map((snapshot) => snapshot.ts.value),
+      ...liquiditySnapshots.map((snapshot) => snapshot.ts.value),
+    ].filter((timestamp) => Number.isFinite(Date.parse(timestamp)));
+    const tokenLatest = snapshotTimes.sort((left, right) => Date.parse(left) - Date.parse(right)).at(-1);
+    if (tokenLatest && (!latestDataAt || Date.parse(tokenLatest) > Date.parse(latestDataAt))) {
+      latestDataAt = tokenLatest;
+    }
+    const poolAddresses = [...new Set(liquiditySnapshots.map((snapshot) => snapshot.poolAddress.value))];
     const report = evaluateRisk({
       tokenAddress,
       holderSnapshots,
       concentrationSnapshots,
       liquiditySnapshots,
     }, options.policy, evaluatedAt);
-    liveTokens.push(projectReport(report));
+    const projected = projectReport(report, poolAddresses);
+    liveTokens.push({
+      ...projected,
+      series: {
+        holders: holderSeries(holderSnapshots, tokenAddress, poolAddresses),
+        liquidity: liquiditySeries(liquiditySnapshots, tokenAddress, poolAddresses),
+        top10Share: comparableTop10Series(concentrationSnapshots, tokenAddress, poolAddresses),
+      },
+    });
   }
-  const liveSummary = hasAnySnapshot
-    ? {
-      status: "live-data",
-      exportedAt: new Date().toISOString(),
+  const liveSummary = {
+    status: hasAnySnapshot ? "live-data" : "no-live-data",
+    exportedAt,
+    dataAsOf: latestDataAt,
+    tokensWatched: uniqueWatchlist.length,
+    ...(cumulativeRequests === null ? {} : { cumulativeRequests }),
+    ...(hasAnySnapshot
+      ? {
       tokens: liveTokens,
-    }
-    : {
-      status: "no-live-data",
-      exportedAt: new Date().toISOString(),
-      tokens: [],
-      message: "No poll snapshot cache is available yet.",
-    };
+      }
+      : {
+        tokens: [],
+        message: "No poll snapshot cache is available yet.",
+      }),
+  };
 
   const replayData: Record<string, unknown> = {};
   for (const scenarioId of ["slow-rug", "price-crash"]) {
     const contents = await readFile(resolve(options.scenarioDirectory, `${scenarioId}.json`), "utf8");
     const scenario = scenarioSchema.parse(JSON.parse(contents) as unknown);
     const timeline = replayScenario(scenario, options.policy).map((event) => {
-      const projected = projectReport(event.report);
+      const projected = projectReport(event.report, []);
       return {
         timestamp: event.ts,
         verdict: event.verdict,

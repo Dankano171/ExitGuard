@@ -3,6 +3,7 @@
   "minimumHolderHistoryHours": 72,
   "minimumPointHistoryHours": 24,
   "minimumPointSnapshots": 2,
+  "minimumAvailableFactors": 2,
   "maximumHolderAnchorGapHours": 12,
   "thresholds": {
     "holderDecline24hPct": -10,

@@ -60,7 +60,7 @@ function syntheticInput(
       holderCount: numberValue(count, `/chart/${index}/1`, ts),
     };
   });
-  const concentrations = times.map((time, index) => {
+  const concentrations = times.slice(0, concentrationValues.length).map((time, index) => {
     const ts = new Date(time).toISOString();
     const value = concentrationValues[index]!;
     return {
@@ -70,7 +70,7 @@ function syntheticInput(
       excludedLabels: evidenced([], source(`/holders/${index}/excluded`, ts), [], `/holders/${index}/excluded`),
     };
   });
-  const liquidities = times.map((time, index) => {
+  const liquidities = times.slice(0, liquidityValues.length).map((time, index) => {
     const ts = new Date(time).toISOString();
     const value = liquidityValues[index]!;
     return {
@@ -168,6 +168,61 @@ describe("deterministic risk engine", () => {
     expect(report.concentrationDrift.breached).toBe(true);
     expect(report.holderTrend.breached).toBe(false);
     expect(report.liquidityDecay.breached).toBe(false);
+    expect(report.concentrationDrift.status).toBe("AVAILABLE");
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("returns EXIT when holders and liquidity breach while concentration is unavailable", () => {
+    const series = syntheticInput({
+      holderCounts: [10_000, 9_950, 9_900, 9_850, 8_000],
+      liquidityValues: [1_000_000, 1_000_000, 1_000_000, 1_000_000, 700_000],
+    });
+    const concentrations = series.concentrations.map((snapshot, index) => {
+      const members = Array.from(
+        { length: index === series.concentrations.length - 1 ? 9 : 10 },
+        (_, memberIndex) => ({
+          address: `wallet-${memberIndex + 1}`,
+          rank: memberIndex + 1,
+          percentage: 5,
+        }),
+      );
+      return {
+        ...snapshot,
+        members: evidenced(
+          members,
+          source(`/holders/${index}/members`, snapshot.ts.value),
+          members,
+          `/holders/${index}/members`,
+        ),
+      };
+    });
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: series.holders,
+      concentrationSnapshots: concentrations,
+      liquiditySnapshots: series.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(report.verdict).toBe("EXIT");
+    expect(report.holderTrend.status).toBe("AVAILABLE");
+    expect(report.liquidityDecay.status).toBe("AVAILABLE");
+    expect(report.concentrationDrift.status).toBe("UNAVAILABLE");
+    expect(report.concentrationDrift.unavailableReason).toContain("missing one or more holders");
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("returns INSUFFICIENT_DATA when only one factor is available", () => {
+    const report = makeReport(policy, {
+      holderCounts: [10_000, 9_950, 9_900, 9_850, 8_000],
+      concentrationValues: [],
+      liquidityValues: [],
+    });
+
+    expect(report.verdict).toBe("INSUFFICIENT_DATA");
+    expect(report.holderTrend.status).toBe("AVAILABLE");
+    expect(report.concentrationDrift.status).toBe("UNAVAILABLE");
+    expect(report.liquidityDecay.status).toBe("UNAVAILABLE");
+    expect(report.coverage.minimumAvailableFactors.value).toBe(2);
     expectMeasuredNumbersHaveEvidence(report);
   });
 
@@ -188,6 +243,9 @@ describe("deterministic risk engine", () => {
     const report = makeReport(policy, { price: 0.000001 });
     expect(report.verdict).toBe("SAFE");
     expect(report.priceUsd?.value).toBe(0.000001);
+    expect(report.holderTrend.status).toBe("AVAILABLE");
+    expect(report.concentrationDrift.status).toBe("AVAILABLE");
+    expect(report.liquidityDecay.status).toBe("AVAILABLE");
     expectMeasuredNumbersHaveEvidence(report);
   });
 

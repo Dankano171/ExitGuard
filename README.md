@@ -9,7 +9,7 @@ npm install
 cp .env.example .env
 ```
 
-Set `COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, and `COINGECKO_KEY_HEADER` in `.env`. Never commit `.env`. Policy thresholds and minimum history requirements are in [config/policy.json](./config/policy.json).
+Set `COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, and `COINGECKO_KEY_HEADER` in `.env`. Never commit `.env`. Policy thresholds, factor availability, and minimum history requirements are in [config/policy.json](./config/policy.json) and [docs/RISK-POLICY.md](./docs/RISK-POLICY.md).
 
 ## Commands
 
@@ -42,7 +42,7 @@ npm run replay -- price-crash
 npm run replay -- slow-rug --json
 ```
 
-**Replay data is synthetic and clearly labelled `SYNTHETIC`; it is not live market data.** Live `check` and `watch` use real CoinGecko / GeckoTerminal responses. A structural EXIT requires at least two of the holder, concentration, and liquidity factors to breach, with the configured history coverage satisfied. Price alone cannot cause EXIT.
+**Replay data is synthetic and clearly labelled `SYNTHETIC`; it is not live market data.** Live `check` and `watch` use real CoinGecko / GeckoTerminal responses. A structural verdict needs at least two available factors by default. A factor with insufficient or non-comparable history is marked UNAVAILABLE and ignored; if fewer than two factors are available, the verdict is INSUFFICIENT_DATA. Of the available factors, two or more breaches produce EXIT, one produces WATCH, and none produces SAFE. Price is informational and never affects availability or verdicts. The configured numeric breach thresholds are unchanged.
 
 Top-holder concentration excludes configured LP/pool/burn/exchange labels, then follows the same ten eligible wallet addresses from the start to the end of each comparison window. Liquidity history is pinned to the highest-reserve pool found during first-sight discovery and only snapshots for that pool are compared.
 

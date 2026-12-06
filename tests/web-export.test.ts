@@ -1,11 +1,14 @@
-import { mkdtemp, readFile, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, mkdir, readdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { evidenced, type EvidenceContext } from "../src/evidence/evidence.js";
 import { parseRiskPolicy } from "../src/risk/policy.js";
+import { SnapshotStore } from "../src/store/snapshot-store.js";
 import { exportWebData } from "../src/web/export.js";
 
 const mint = "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump";
+const pool = "PoolAddressForDashboardTest";
 const policy = parseRiskPolicy(
   JSON.parse(await readFile(new URL("../config/policy.json", import.meta.url), "utf8")) as unknown,
 );
@@ -23,9 +26,18 @@ function assertNoSensitiveFieldNames(value: unknown): void {
   }
   if (typeof value !== "object" || value === null) return;
   for (const [name, child] of Object.entries(value)) {
-    expect(name).not.toMatch(/key|secret|wallet|raw/i);
+    expect(name).not.toMatch(/key|secret|wallet|raw|report/i);
     assertNoSensitiveFieldNames(child);
   }
+}
+
+async function webFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(entries.map(async (entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? webFiles(path) : [path];
+  }));
+  return nested.flat();
 }
 
 describe("static web data export", () => {
@@ -41,6 +53,7 @@ describe("static web data export", () => {
     await exportWebData({
       watchlistPath,
       snapshotRoot,
+      pollerStatePath: join(directory, "missing-poller-state.json"),
       scenarioDirectory,
       outputDirectory,
       policy,
@@ -69,6 +82,7 @@ describe("static web data export", () => {
     await exportWebData({
       watchlistPath,
       snapshotRoot,
+      pollerStatePath: join(directory, "missing-poller-state.json"),
       scenarioDirectory,
       outputDirectory,
       policy,
@@ -80,15 +94,157 @@ describe("static web data export", () => {
     const priceCrash = JSON.parse(await readFile(join(outputDirectory, "replay-price-crash.json"), "utf8")) as unknown;
     const bundledData = await readFile(join(directory, "web", "data.js"), "utf8");
     const outputs = { summary, slowRug, priceCrash, bundledData };
+    const replayTimeline = (slowRug as {
+      timeline: Array<{ factors: Record<string, { status: string; unavailableReason: string | null }> }>;
+    }).timeline;
 
     expect(summary).toHaveProperty("tokens");
     expect(summary).toHaveProperty("exportedAt");
     expect((summary as { tokens: unknown[] }).tokens).toEqual([]);
     expect(slowRug).toHaveProperty("label", "SYNTHETIC");
     expect(priceCrash).toHaveProperty("label", "SYNTHETIC");
+    expect(replayTimeline.length).toBeGreaterThan(0);
+    expect(replayTimeline.flatMap((point) => Object.values(point.factors))
+      .every((factor) =>
+        ["AVAILABLE", "UNAVAILABLE"].includes(factor.status) &&
+        (factor.unavailableReason === null || typeof factor.unavailableReason === "string"),
+      )).toBe(true);
     expect(bundledData).toContain("window.EXITGUARD_DATA");
     assertNoSensitiveFieldNames(outputs);
     expect(JSON.stringify(outputs)).not.toContain("rawValue");
+    expect(JSON.stringify(outputs)).not.toMatch(/raw[\s_-]*(?:body|response|payload)/i);
     expect(JSON.stringify(outputs)).not.toContain("excludedLabels");
+    expect(JSON.stringify(outputs)).not.toContain("test-holder-");
+    expect(JSON.stringify(outputs)).not.toContain("AGENT_WALLET");
+    expect(JSON.stringify(outputs)).not.toContain("reports/");
+  });
+
+  it("exports downsampled derived series and only the persisted request total", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-series-"));
+    const snapshotRoot = join(directory, "snapshots");
+    const outputDirectory = join(directory, "web", "data");
+    const watchlistPath = join(directory, "watchlist.txt");
+    const pollerStatePath = join(directory, "poller-state.json");
+    const store = new SnapshotStore(snapshotRoot);
+    const latest = Date.parse("2026-12-06T18:00:00.000Z");
+    await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    await writeFile(pollerStatePath, JSON.stringify({ requestsUsed: 321, tokens: {} }), "utf8");
+
+    const evidence = (endpoint: string, fetchedAt: string): EvidenceContext => ({
+      endpoint,
+      paramsWithoutKey: { days: "7" },
+      fetchedAt,
+    });
+    for (let hours = -80; hours <= 0; hours += 1) {
+      const timestamp = new Date(latest + hours * 3_600_000).toISOString();
+      const holderEvidence = evidence(
+        `/onchain/networks/solana/tokens/${mint}/holders_chart`,
+        timestamp,
+      );
+      await store.appendHolderHistory(mint, [{
+        ts: evidenced(timestamp, holderEvidence, timestamp, `/chart/${hours + 80}/0`),
+        holderCount: evidenced(20_000 + hours, holderEvidence, 20_000 + hours, `/chart/${hours + 80}/1`),
+      }]);
+
+      if (hours >= -60) {
+        const concentrationEvidence = evidence(
+          `/onchain/networks/solana/tokens/${mint}/top_holders`,
+          timestamp,
+        );
+        const members = Array.from({ length: 10 }, (_, index) => ({
+          address: `test-holder-${index}`,
+          rank: index + 1,
+          percentage: 1 + index / 100,
+        }));
+        await store.appendConcentration(mint, {
+          ts: evidenced(timestamp, concentrationEvidence, timestamp, `/holders/${hours + 60}/ts`),
+          top10Pct: evidenced(10.45, concentrationEvidence, 10.45, `/holders/${hours + 60}/top10Pct`),
+          top1Pct: evidenced(1.09, concentrationEvidence, 1.09, `/holders/${hours + 60}/top1Pct`),
+          excludedLabels: evidenced([], concentrationEvidence, [], `/holders/${hours + 60}/excluded`),
+          members: evidenced(members, concentrationEvidence, members, `/holders/${hours + 60}/members`),
+        });
+        const poolEvidence = evidence(
+          `/onchain/networks/solana/pools/${pool}/info`,
+          timestamp,
+        );
+        await store.appendLiquidity(mint, {
+          ts: evidenced(timestamp, poolEvidence, timestamp, `/pool/${hours + 60}/ts`),
+          poolAddress: evidenced(pool, poolEvidence, pool, `/pool/${hours + 60}/address`),
+          reserveUsd: evidenced(500_000 + hours, poolEvidence, 500_000 + hours, `/pool/${hours + 60}/reserveUsd`),
+          baseLiqUsd: evidenced(250_000, poolEvidence, 250_000, `/pool/${hours + 60}/base`),
+          quoteLiqUsd: evidenced(250_000, poolEvidence, 250_000, `/pool/${hours + 60}/quote`),
+        });
+      }
+    }
+
+    await exportWebData({
+      watchlistPath,
+      snapshotRoot,
+      pollerStatePath,
+      scenarioDirectory: join(process.cwd(), "scenarios"),
+      outputDirectory,
+      policy,
+      evaluatedAt: new Date(latest).toISOString(),
+    });
+    const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
+      tokensWatched: number;
+      cumulativeRequests: number;
+      tokens: Array<{
+        series: {
+          holders: Array<{
+            timestamp: string;
+            value: number;
+            evidence: {
+              endpoint: string;
+              params: Record<string, string>;
+              timestamp: string;
+              parsedValue: number;
+              derivation: string;
+            };
+          }>;
+          liquidity: Array<{
+            timestamp: string;
+            value: number;
+            evidence: { endpoint: string; params: Record<string, string>; timestamp: string; parsedValue: number; derivation: string };
+          }>;
+          top10Share: Array<{
+            timestamp: string;
+            value: number;
+            evidence: { endpoint: string; params: Record<string, string>; timestamp: string; parsedValue: number; derivation: string };
+          }>;
+        };
+      }>;
+    };
+    const token = summary.tokens[0]!;
+    expect(summary.tokensWatched).toBe(1);
+    expect(summary.cumulativeRequests).toBe(321);
+    expect(token.series.holders.length).toBe(48);
+    expect(token.series.liquidity.length).toBeLessThanOrEqual(48);
+    expect(token.series.top10Share.length).toBeLessThanOrEqual(48);
+    for (const series of Object.values(token.series)) {
+      for (const point of series) {
+        expect(point.evidence.endpoint).not.toContain(mint);
+        expect(point.evidence.endpoint).not.toContain(pool);
+        expect(point.evidence).toHaveProperty("parsedValue", point.value);
+        expect(point.evidence.derivation).toBeTruthy();
+      }
+    }
+    assertNoSensitiveFieldNames(summary);
+  });
+
+  it("keeps all web assets local except explicit CoinGecko attribution links", async () => {
+    const files = await webFiles(join(process.cwd(), "web"));
+    const externalUrl = /https?:\/\/[^\s"'<>`)]+/g;
+    for (const file of files) {
+      const content = await readFile(file, "utf8");
+      for (const match of content.matchAll(externalUrl)) {
+        if (match[0] === "http://www.w3.org/2000/svg") {
+          expect(content).toContain("data:image/svg+xml");
+          continue;
+        }
+        expect(match[0]).toBe("https://www.coingecko.com/");
+        expect(content.slice(Math.max(0, match.index! - 12), match.index!)).toMatch(/href=["']$/);
+      }
+    }
   });
 });
