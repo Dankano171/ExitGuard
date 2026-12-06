@@ -1,0 +1,58 @@
+import "dotenv/config";
+
+import { CoinGeckoClient, configFromEnv } from "../src/coingecko/client.js";
+import { findCandidates } from "../src/candidates/candidates.js";
+
+function compactEvidence(
+  evidence: {
+    endpoint: string;
+    paramsWithoutKey: Record<string, string>;
+    fetchedAt: string;
+    rawValue: unknown;
+    jsonPointer: string;
+  },
+): string {
+  return `${evidence.endpoint} ${JSON.stringify(evidence.paramsWithoutKey)} ` +
+    `@${evidence.fetchedAt} ${evidence.jsonPointer}=${JSON.stringify(evidence.rawValue)}`;
+}
+
+async function main(): Promise<void> {
+  const client = new CoinGeckoClient({
+    ...configFromEnv(),
+    maxRequests: 9,
+    maxRetries: 0,
+    cacheTtlMs: 60_000,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  });
+  const result = await findCandidates(client, { maxCandidates: 8 });
+
+  console.log("Data provided by CoinGecko / GeckoTerminal.");
+  for (const notice of result.notices) {
+    console.warn(`Notice: ${notice}`);
+  }
+  if (result.candidates.length === 0) {
+    console.log("No Solana tokens matched with complete required data.");
+  } else {
+    console.table(result.candidates.map((candidate) => ({
+      symbol: candidate.symbol,
+      mintAddress: candidate.mintAddress,
+      liquidityUsd: candidate.liquidityUsd,
+      volume24hUsd: candidate.volume24hUsd,
+      holderCount: candidate.holderCount,
+    })));
+    for (const candidate of result.candidates) {
+      console.log(`${candidate.symbol} ${candidate.mintAddress}`);
+      console.log(`  liquidity: ${compactEvidence(candidate.evidence.liquidityUsd)}`);
+      console.log(`  24h volume: ${compactEvidence(candidate.evidence.volume24hUsd)}`);
+      console.log(`  pool age: ${compactEvidence(candidate.evidence.poolAgeHours)}`);
+      console.log(`  holders: ${compactEvidence(candidate.evidence.holderCount)}`);
+    }
+  }
+  console.log("Request budget was respected.");
+}
+
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : "CoinGecko candidates request failed";
+  console.error(message.replace(/https?:\/\/\S+/gi, "[REDACTED_URL]"));
+  process.exitCode = 1;
+});

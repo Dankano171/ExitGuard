@@ -24,6 +24,17 @@ The base URL is configured by `COINGECKO_BASE_URL`. All paths below are relative
 
 `{address}`/`{token_address}` are the documented token or pool addresses as appropriate. The probe preserves response bodies in same-named fixture JSON files. HTTP status, returned field names, and response headers are recorded in `fixtures/probe-report.json`.
 
+## Candidate discovery endpoints
+
+The `npm run candidates` command makes at most nine REST requests (one pool listing and up to eight token-info requests), below the requested ten-request ceiling. The listing returns up to 20 pools per page and the command reads only page 1 sorted by descending 24-hour volume. The printed list is limited to eight complete, unique candidates because holder counts are not documented in the pool listing response and each candidate needs its own detail request.
+
+| Purpose | Exact path and parameters | Documented fields | Key access / result |
+|---|---|---|---|
+| Filter Solana pools | `GET /onchain/pools/megafilter?networks=solana&include=base_token,quote_token&page=1&sort=h24_volume_usd_desc&reserve_in_usd_min=200000&reserve_in_usd_max=5000000&h24_volume_usd_min=50000&pool_created_hour_min=336` | Pool `data[].attributes.address`, `pool_created_at`, `reserve_in_usd`, `volume_usd.h24`, and `relationships.base_token.data.id`; token `included[].attributes.address`, `symbol` | Analyst plan or above per docs. Live key access, headers, and rate-limit data are **UNVERIFIED**. Candidate validation rechecks all numeric thresholds and strict age greater than 336 hours. The base token of each matching pool is treated as the candidate token. |
+| Retrieve holder count | `GET /onchain/networks/solana/tokens/{address}/info` | `data.attributes.address`, `symbol`, `holders.count` | Holder data is in beta per docs. Live key access, headers, and rate-limit data are **UNVERIFIED**. Missing or mismatched fields exclude the candidate. |
+
+Both endpoints use `COINGECKO_BASE_URL` and the configured API key header. Each printed numeric value is accompanied by its endpoint, key-free parameters, fetch timestamp, raw value, and JSON pointer. No request-credit cost or rate-limit headers for these calls have been confirmed; **UNVERIFIED**.
+
 ## WebSocket
 
 `wss://stream.coingecko.com/v1`, channel `OnchainOHLCV`; subscribe with `{"command":"subscribe","identifier":"{\"channel\":\"OnchainOHLCV\"}"}` and send `{"command":"message","identifier":"{\"channel\":\"OnchainOHLCV\"}","data":"{\"network_id:pool_addresses\":[\"solana:{pool_address}\"],\"interval\":\"1s\",\"token\":\"base\",\"action\":\"set_pools\"}"}`. `npm run ws-check -- [poolAddress] [interval]` defaults to the top pool in `fixtures/top-pools.json` and a documented `1s` interval.
@@ -49,6 +60,9 @@ Documented update fields: `ch`, `n`, `pa`, `to`, `i`, `o`, `h`, `l`, `c`, `v`, `
 - [Pool OHLCV](https://docs.coingecko.com/reference/pool-ohlcv-contract-address)
 - [Onchain Token Price](https://docs.coingecko.com/reference/onchain-simple-price)
 - [Wallet Token Balances](https://docs.coingecko.com/reference/wallet-token-balances)
+- [Pools Megafilter](https://docs.coingecko.com/reference/pools-megafilter)
+- [Tokens Data by Token Addresses](https://docs.coingecko.com/reference/tokens-data-contract-addresses) (supports up to 50 addresses, but its documented response does not provide holder counts)
+- [Token Info by Token Address](https://docs.coingecko.com/reference/token-info-contract-address)
 - [WebSocket OnchainOHLCV](https://docs.coingecko.com/websocket/onchainohlcv)
 - [Errors and Rate Limits](https://docs.coingecko.com/docs/errors-and-rate-limits)
 

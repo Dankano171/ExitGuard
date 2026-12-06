@@ -11,6 +11,7 @@
     "check": "tsx scripts/check.ts",
     "watch": "tsx scripts/watch.ts",
     "replay": "tsx scripts/replay.ts",
+    "candidates": "tsx scripts/candidates.ts",
     "ws-check": "tsx scripts/ws-check.ts",
     "test": "vitest run",
     "test:watch": "vitest",

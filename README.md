@@ -51,6 +51,14 @@ npm run ws-check
 npm run ws-check -- <poolAddress> 1s
 ```
 
+Discover qualifying Solana pool candidates:
+
+```sh
+npm run candidates
+```
+
+Candidate discovery filters pools to $200,000–$5,000,000 liquidity, over $50,000 24-hour volume, and more than 14 days old. It prints only candidates with complete symbol, mint, pool, and holder-count data. To keep the run below ten HTTP requests, the command checks no more than eight unique tokens after one filtered pool request. Candidate fields include compact CoinGecko / GeckoTerminal evidence.
+
 ## Development
 
 ```sh
