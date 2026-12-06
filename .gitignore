@@ -4,4 +4,5 @@ fixtures/raw-private/
 dist/
 coverage/
 .exitguard/
+reports/
 nohup.out

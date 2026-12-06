@@ -1,6 +1,6 @@
 # ExitGuard
 
-ExitGuard monitors Solana token holder trends, holder concentration, and pool liquidity using CoinGecko / GeckoTerminal data. Risk decisions are deterministic. This project does not execute trades.
+ExitGuard monitors Solana token holder trends, holder concentration, and pool liquidity using CoinGecko / GeckoTerminal data. Risk decisions are deterministic. The guarded executor is dry-run by default.
 
 ## Setup
 
@@ -58,6 +58,47 @@ npm run candidates
 ```
 
 Candidate discovery filters pools to $100,000–$3,000,000 liquidity, $30,000–$2,000,000 24-hour volume, and 14–180 days old. It excludes configured stablecoin, wrapped-asset, tokenized-stock, and liquid-staking categories/symbols in [config/candidates.json](./config/candidates.json), then requires 1,000–150,000 holders and at least six days of holders-chart history. Results are sorted by seven-day holder-count change, most negative first. The command enriches at most six tokens and uses at most 13 requests; it prints the actual request count at completion. Candidate metrics include compact CoinGecko / GeckoTerminal evidence.
+
+## Guarded exit (Phase 3)
+
+Run a live risk check and prepare an exit quote. The default is dry-run: it reads the configured wallet balance, gets a Jupiter quote and build, simulates the transaction, prints each guard, then stops without signing or sending:
+
+```sh
+npm run guard -- <mint>
+```
+
+Jupiter V2 quote and build requests use `https://api.jup.ag` with the key in the `x-api-key` header. The key must be provided as `JUPITER_API_KEY`; create it at the [Jupiter Developer Portal](https://developers.jup.ag/portal). Keep it in `.env`, never in command-line arguments or logs.
+
+Live execution requires explicitly setting `EXECUTE_LIVE=true` and every limit and wallet variable below. The defaults shown are conservative example values from `.env.example`; the application refuses to start the executor if required configuration is missing or invalid. `AGENT_WALLET_SECRET` is read only after every refusal gate and the transaction simulation pass. The STOP switch is a file named `STOP` in the working directory; its presence blocks sending. Cooldowns and confirmed trade counts are persisted in `.exitguard/executor-state.json`.
+
+| Variable | Safe example/default | Purpose |
+|---|---:|---|
+| `EXECUTE_LIVE` | `false` | Must be explicitly changed to `true` to allow a send |
+| `JUPITER_API_KEY` | empty; required | Jupiter API key, sent only in `x-api-key` |
+| `SOLANA_RPC_URL` | empty; required | Read-only checks, simulation, submission, and confirmation |
+| `AGENT_WALLET_PUBKEY` | empty; required | Public key used for balance checks and fee payer |
+| `AGENT_WALLET_SECRET` | empty; required only for live send | Base58 wallet secret; never logged or written |
+| `MAX_TRADE_USD` | `5` | Maximum quoted USDC value per exit |
+| `MAX_IMPACT_PCT` | `3` | Maximum absolute Jupiter price impact, in percent |
+| `MAX_SLIPPAGE_BPS` | `300` | Maximum slippage in basis points |
+| `EXIT_COOLDOWN_HOURS` | `6` | Minimum time between exits for the same mint |
+| `MAX_TRADES_PER_DAY` | `2` | Maximum confirmed exits in a UTC day |
+| `STOP_FILE` | `STOP` | Optional path for the emergency stop file |
+
+An eligible live exit requires an `EXIT` verdict, sufficient risk-data coverage, a token balance, every configured trade/impact/slippage/cooldown/daily-limit check to pass, no STOP file, and a successful Solana simulation. The swap is sent through the configured RPC only after simulation. After confirmation, ExitGuard stores the full evidence JSON under ignored `reports/`, hashes it with SHA-256, and sends a separate SPL Memo transaction containing the version, mint, verdict, hash, and endpoint paths. The memo transaction is simulated before it is sent. Verify a saved report with:
+
+```sh
+npm run verify-report -- reports/<timestamp>.json <sha256>
+```
+
+The synthetic replay can exercise the same dry-run executor path with a mocked quote. It never uses a wallet, network, signing, or transaction sender:
+
+```sh
+npm run replay -- slow-rug --execute
+npm run replay -- slow-rug --execute --json
+```
+
+**WARNING: Setting `EXECUTE_LIVE=true` can spend real funds and incur network, rent, swap, or transaction costs.** This is a hackathon prototype, not financial advice. Review the code, wallet, limits, RPC, and STOP procedure before enabling live execution. Solana's official `simulateTransaction` reference could not be fetched during implementation due to HTTP 429; see [docs/ENDPOINTS.md](./docs/ENDPOINTS.md) for verification details and unverified assumptions.
 
 ## Running on GitHub Actions
 

@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseRiskPolicy } from "../src/risk/policy.js";
 import { replayScenario, scenarioSchema } from "../src/replay/replay.js";
@@ -39,5 +41,19 @@ describe("synthetic scenario replay", () => {
     const timeline = replayScenario(await loadScenario("price-crash"), policy);
     expect(timeline.every((event) => event.verdict !== "EXIT")).toBe(true);
     expect(timeline.at(-1)?.report.priceUsd?.value).toBe(0.01);
+  });
+
+  it("runs the synthetic exit preview through the dry-run executor only", () => {
+    const result = spawnSync(process.execPath, [
+      fileURLToPath(new URL("../node_modules/tsx/dist/cli.mjs", import.meta.url)),
+      fileURLToPath(new URL("../scripts/replay.ts", import.meta.url)),
+      "slow-rug",
+      "--execute",
+    ], { encoding: "utf8" });
+    const output = `${result.stdout}\n${result.stderr}`;
+
+    expect(result.status).toBe(0);
+    expect(output).toContain("SYNTHETIC executor preview: status=dry-run");
+    expect(output).toContain("SYNTHETIC only: mocked quote and simulation; no wallet, network, signing, or send.");
   });
 });

@@ -1,7 +1,8 @@
 import "dotenv/config";
 
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { CoinGeckoClient, configFromEnv, type CoinGeckoResult } from "../src/coingecko/client.js";
 import {
   normalizeHoldersChart,
@@ -10,9 +11,10 @@ import {
   normalizeTopHolders,
 } from "../src/data/normalizers.js";
 import type { StoredTokenSnapshot } from "../src/data/types.js";
-import { evaluateRisk } from "../src/risk/engine.js";
+import { evaluateRisk, type RiskReport } from "../src/risk/engine.js";
 import { renderCheckOutput } from "../src/risk/format.js";
 import { parseRiskPolicy } from "../src/risk/policy.js";
+import type { Evidenced } from "../src/evidence/evidence.js";
 import { SnapshotStore, validateSolanaAddress } from "../src/store/snapshot-store.js";
 
 const NETWORK = "solana";
@@ -31,11 +33,12 @@ async function request(
   return { result, fetchedAt: new Date().toISOString() };
 }
 
-async function main(): Promise<void> {
-  const tokenAddress = process.argv[2];
-  if (!tokenAddress) {
-    throw new Error("Usage: npm run check -- <tokenAddress>");
-  }
+export interface LiveCheckResult {
+  report: RiskReport;
+  requestsUsed: Evidenced<number>;
+}
+
+export async function checkToken(tokenAddress: string): Promise<LiveCheckResult> {
   validateSolanaAddress(tokenAddress);
 
   const policy = parseRiskPolicy(JSON.parse(await readFile(POLICY_FILE, "utf8")) as unknown);
@@ -141,21 +144,32 @@ async function main(): Promise<void> {
     rawValue: client.requestsMade,
     jsonPointer: "/requestsMade",
   };
-  const output = {
-    attribution: "Data provided by CoinGecko / GeckoTerminal.",
+  return {
     report,
     requestsUsed: { value: client.requestsMade, evidence: [requestCountEvidence] },
+  };
+}
+
+async function main(): Promise<void> {
+  const tokenAddress = process.argv[2];
+  if (!tokenAddress) throw new Error("Usage: npm run check -- <tokenAddress>");
+  const result = await checkToken(tokenAddress);
+  const output = {
+    attribution: "Data provided by CoinGecko / GeckoTerminal.",
+    ...result,
   };
   const jsonOutput = process.argv.includes("--json");
   if (jsonOutput) {
     console.log(JSON.stringify(output, null, 2));
   } else {
-    console.log(renderCheckOutput(report, output.requestsUsed));
+    console.log(renderCheckOutput(result.report, result.requestsUsed));
   }
 }
 
-main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : "CoinGecko check failed";
-  console.error(message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "CoinGecko check failed";
+    console.error(message);
+    process.exitCode = 1;
+  });
+}

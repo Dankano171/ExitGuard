@@ -52,6 +52,31 @@ Documented update fields: `ch`, `n`, `pa`, `to`, `i`, `o`, `h`, `l`, `c`, `v`, `
 - The references consulted do not specify rate-limit response header names or per-endpoint REST credit costs. REST credit usage is **UNVERIFIED**.
 - Wallet balances, top holders, and holder history each require Analyst plan or above according to their reference pages. All three returned HTTP 200 on the configured key; the account's exact plan name is **UNVERIFIED**.
 
+## Phase 3: Jupiter Swap API and Solana transactions
+
+The current official Jupiter documentation was rechecked on 2026-12-06. ExitGuard uses the Router path because it needs the raw instructions to simulate and submit through its configured Solana RPC. No swap was sent during implementation; Jupiter and RPC requests in tests are mocked.
+
+| Purpose | Exact request | Fields used | Verification |
+|---|---|---|---|
+| Quote | `GET https://api.jup.ag/swap/v2/order?inputMint={mint}&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount={raw_amount}&slippageBps={bps}` | `inputMint`, `outputMint`, `inAmount`, `outAmount`, `outUsdValue`, `priceImpact`, `slippageBps`, `routePlan[].swapInfo.label` | **DOCS VERIFIED** against the official V2 Order reference. No `taker` is sent, so the response is quote-only (no transaction). |
+| Build transaction | `GET https://api.jup.ag/swap/v2/build?inputMint={mint}&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount={raw_amount}&taker={wallet_pubkey}&slippageBps={bps}` | `inAmount`, `outAmount`, `priceImpactPct`, `slippageBps`, `routePlan`, `computeBudgetInstructions`, `setupInstructions`, `swapInstruction`, `cleanupInstruction`, `otherInstructions`, `addressesByLookupTableAddress`, `blockhashWithMetadata.blockhash`, `blockhashWithMetadata.lastValidBlockHeight` | **DOCS VERIFIED** against official V2 Build/OpenAPI docs. `priceImpactPct` is a decimal ratio; ExitGuard converts it to percent. Build is Metis-only. |
+| Simulate and submit | Standard Solana RPC `simulateTransaction`, then `sendTransaction` / confirmation through `SOLANA_RPC_URL` | Jupiter build instructions and documented blockhash metadata | Jupiter's official Build guide demonstrates simulation with a maximum compute-unit limit, then a 1.2x buffer based on consumed units. ExitGuard simulates the initial and finalized transaction before submitting. |
+| Evidence memo | SPL Memo program `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr` in a separate transaction after confirmed exit | UTF-8 memo: version, mint, verdict, SHA-256 evidence hash, endpoint paths | **DOCS VERIFIED** against the Solana Program Memo documentation; its operational notes state that an unsigned memo can hold up to 566 single-byte UTF-8 bytes. ExitGuard limits memo payloads to 566 bytes and simulates the memo transaction before sending. |
+
+Both Jupiter requests send the key only in the `x-api-key` header. `JUPITER_API_KEY` must be obtained from the [Jupiter Developer Portal](https://developers.jup.ag/portal). The key is never put in request parameters, logs, or surfaced error bodies.
+
+The current Jupiter docs list these rate limits: keyless 0.5 requests/second and 30/minute; Free 1/second and 60/minute; Developer 10/second and 600/minute; Launch 50/second and 3,000/minute; Pro 150/second and 9,000/minute. The user's assigned plan and any portal firewall overrides are **UNVERIFIED**. The official rate-limit docs name `x-ratelimit-remaining`, `x-ratelimit-current`, and `x-ratelimit-reset`; they appear on successful and 429 responses when applicable. ExitGuard does not log or persist these Jupiter response headers.
+
+The official plans/credits docs list `/swap/v2/order` and `/swap/v2/build` at 1 credit each; `/swap/v2/execute` costs 0 credits. ExitGuard does not call `/execute`; the two quote/build requests therefore cost 2 Jupiter credits per guarded attempt, excluding retries (none are configured). Free tier credits are unlimited but rate-limited; paid-tier credit allowance depends on the plan.
+
+### Remaining UNVERIFIED assumptions and limits
+
+- **UNVERIFIED:** The Solana RPC HTTP reference for `simulateTransaction` could not be retrieved from `solana.com` or `docs.solana.com` during implementation because the documentation host returned HTTP 429. Simulation request options follow the official Jupiter Build guide example (`sigVerify: false`, `replaceRecentBlockhash: true`); behavior with the user's RPC provider has not been live-tested.
+- **UNVERIFIED:** RPC provider availability, simulation fidelity, transaction landing, confirmation behavior, wallet fee balance, token-account parsing, and memo transaction success have not been tested against a live wallet or cluster.
+- **UNVERIFIED:** The user's Jupiter API key, account plan, actual rate-limit headers, and account-level credit accounting have not been tested with a live request.
+- **UNVERIFIED:** The API's current route availability and price impact can change between `/order` and `/build`; ExitGuard takes the stricter maximum impact and slippage observed and uses the larger output-value estimate for its max-trade check, but no live quote comparison was performed.
+- **UNVERIFIED:** A swap may confirm while the following separate memo transaction fails. In that case the trade is already executed; inspect the saved report/state before retrying.
+
 ## Official references
 
 - [Top Token Holders](https://docs.coingecko.com/reference/top-token-holders-token-address)
@@ -66,6 +91,13 @@ Documented update fields: `ch`, `n`, `pa`, `to`, `i`, `o`, `h`, `l`, `c`, `v`, `
 - [Token Info by Token Address](https://docs.coingecko.com/reference/token-info-contract-address)
 - [WebSocket OnchainOHLCV](https://docs.coingecko.com/websocket/onchainohlcv)
 - [Errors and Rate Limits](https://docs.coingecko.com/docs/errors-and-rate-limits)
+- [Jupiter Swap V2 Order](https://developers.jup.ag/docs/api-reference/swap/order)
+- [Jupiter Swap V2 Build](https://developers.jup.ag/docs/api-reference/swap/build)
+- [Jupiter Build and simulation guide](https://developers.jup.ag/docs/swap/build)
+- [Jupiter API rate limits](https://developers.jup.ag/docs/portal/rate-limits)
+- [Jupiter plans and credit costs](https://developers.jup.ag/docs/portal/plans)
+- [Solana Program Memo](https://www.solana-program.com/docs/memo)
+- [Solana simulateTransaction RPC reference](https://solana.com/docs/rpc/http/simulatetransaction) (**UNVERIFIED: HTTP 429 during this phase**)
 
 ### PARTIAL / UNVERIFIED WebSocket update fields (2026-12-05T23:37:05.517Z)
 
