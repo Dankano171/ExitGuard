@@ -350,7 +350,7 @@
         </div>
         <p class="card-summary">${esc(cardSummary(token))}</p>
         ${missingLine(token)}
-        <a class="card-attribution" href="https://www.coingecko.com/" target="_blank" rel="noreferrer">Data provided by CoinGecko / GeckoTerminal</a>
+        <p class="card-attribution">On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>. Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>. <a href="https://brand.coingecko.com/resources/attribution-guide" target="_blank" rel="noreferrer">Attribution guide</a>.</p>
       </article>`;
     }).join("");
   }

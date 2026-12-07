@@ -254,9 +254,14 @@ describe("static web data export", () => {
     assertNoSensitiveFieldNames(summary);
   });
 
-  it("keeps all web assets local except explicit CoinGecko attribution links", async () => {
+  it("keeps all web assets local except explicit attribution links", async () => {
     const files = await webFiles(join(process.cwd(), "web"));
     const externalUrl = /https?:\/\/[^\s"'<>`)]+/g;
+    const allowedAttributionUrls = new Set([
+      "https://www.geckoterminal.com",
+      "https://www.coingecko.com/en/api/",
+      "https://brand.coingecko.com/resources/attribution-guide",
+    ]);
     for (const file of files) {
       const content = await readFile(file, "utf8");
       for (const match of content.matchAll(externalUrl)) {
@@ -264,7 +269,7 @@ describe("static web data export", () => {
           expect(content).toContain("data:image/svg+xml");
           continue;
         }
-        expect(match[0]).toBe("https://www.coingecko.com/");
+        expect(allowedAttributionUrls.has(match[0])).toBe(true);
         expect(content.slice(Math.max(0, match.index! - 12), match.index!)).toMatch(/href=["']$/);
       }
     }

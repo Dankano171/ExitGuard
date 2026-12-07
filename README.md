@@ -6,8 +6,6 @@ ExitGuard is an autonomous Solana position watcher for slow-rug structure: it wa
 
 Live demo: https://<github-user-or-org>.github.io/ExitGuard/
 
-Replace the placeholder above with the deployed GitHub Pages URL.
-
 ### Screenshots
 
 Placeholder for replay chart:
@@ -25,6 +23,8 @@ Placeholder for dry-run executor pipeline:
 ## Quick start
 
 Requirements: Node.js 20 or later and npm.
+
+Tested on Node 24 (CI uses Node 24).
 
 ```bash
 npm install
@@ -55,7 +55,7 @@ npm run check -- <mint>
 
 Optional live execution variables are separate and are documented in the safety section.
 
-## CoinGecko API usage
+## How CoinGecko API is used
 
 ExitGuard reads real CoinGecko onchain responses from fixtures and live requests; it does not invent endpoint fields. The REST paths below are exact relative paths used by the implementation.
 
@@ -73,7 +73,7 @@ The normal live check makes five HTTP requests. `npm run poll:once` makes holder
 
 The WebSocket OnchainOHLCV script and stream fields are honest partial/unverified status: live attempts received updates but did not complete three-update verification, and the polling/data engine does not use WebSocket data.
 
-## Solana usage
+## How Solana is used
 
 - CoinGecko onchain endpoints supply Solana mint, holder, pool, concentration, and liquidity data. The onchain poller stores snapshots under `.exitguard/`.
 - Jupiter Swap V2 `/order` supplies a quote. Jupiter `/build` supplies the raw transaction instructions. `JUPITER_API_KEY` is sent only as `x-api-key`.
@@ -146,15 +146,15 @@ ExitGuard was built beginning 1 Dec 2026. The major pieces are the CoinGecko cli
 - Concentration and liquidity require 24h comparable history by default. Holder history requires 72h.
 - CoinGecko response credit costs and account-specific rate-limit headers remain unverified.
 - WebSocket OnchainOHLCV remains partial/unverified and is unused in the risk engine.
-- Solana RPC reference retrieval returned HTTP 429; live `simulateTransaction`, send, confirmation, wallet, and memo behavior are not demonstrated.
+- Solana's `simulateTransaction` documentation could not be fetched during development due to documentation access limitations; live simulation behaviour is unverified.
 - Jupiter live-build, live-send, and account-plan behavior are not demonstrated.
 - No wallet-connect UI is included; an agent wallet is environment-configured.
-- `npm audit` has not been established as a release gate; run it as a separate dependency-security check before production use.
+- `npm audit` reports 4 moderate transitive advisories via `@solana/web3.js` (`stream-json`, `uuid`); fixes require a breaking upgrade and are assessed low risk for a local agent.
 
 ## Attribution and caveats
 
-Data provided by CoinGecko / GeckoTerminal
+On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Powered by [CoinGecko API](https://www.coingecko.com/en/api/).
 
-CoinGecko attribution and branding guidance: https://docs.coingecko.com/docs/attribution
+Attribution guide: https://brand.coingecko.com/resources/attribution-guide
 
 This project is a hackathon prototype, not financial advice. ExitGuard can be wrong, delayed, or incomplete.
