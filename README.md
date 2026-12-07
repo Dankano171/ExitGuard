@@ -8,15 +8,12 @@ Live demo: https://dankano171.github.io/ExitGuard/
 
 ### Screenshots
 
-Placeholder for replay chart:
 
 ![Replay chart](docs/img/replay-chart.png)
 
-Placeholder for live dashboard:
 
 ![Live dashboard](docs/img/live-dashboard.png)
 
-Placeholder for dry-run executor pipeline:
 
 ![Dry-run executor](docs/img/dry-run-executor.png)
 
