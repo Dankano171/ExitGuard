@@ -11,6 +11,7 @@
   const statusRequests = document.querySelector("#status-requests");
   const statusLastPoll = document.querySelector("#status-last-poll");
   const requestCountWrap = document.querySelector("#request-count-wrap");
+  const statusBar = document.querySelector(".status-bar");
   const staleFlag = document.querySelector("#stale-flag");
   const evidenceDrawer = document.querySelector("#evidence-drawer");
   const evidenceContent = document.querySelector("#evidence-content");
@@ -29,6 +30,8 @@
   const themeToggle = document.querySelector("#theme-toggle");
   const evidenceSets = [];
   let playbackTimer;
+  const concentrationNotComparable =
+    "Top-10 holders changed between samples; not comparable, not used in this verdict";
 
   function applyTheme(theme) {
     const selected = theme === "light" ? "light" : "dark";
@@ -159,19 +162,22 @@
     const thresholdLine = Number.isFinite(threshold)
       ? `<line class="threshold-line" x1="0" x2="${width}" y1="${y(threshold).toFixed(1)}" y2="${y(threshold).toFixed(1)}"><title>Risk threshold</title></line>`
       : "";
+    const thresholdZone = Number.isFinite(threshold)
+      ? `<rect class="threshold-zone" x="0" y="${y(threshold).toFixed(1)}" width="${width}" height="${Math.max(0, height - padding - y(threshold)).toFixed(1)}"></rect>`
+      : "";
     const last = points.at(-1);
     return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} history sparkline">
       <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".30"></stop><stop offset="100%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".02"></stop></linearGradient></defs>
       <line class="grid-line" x1="0" x2="${width}" y1="${height - padding}" y2="${height - padding}"></line>
-      ${thresholdLine}<path class="sparkline-fill" d="${fillPath}" fill="url(#${gradientId})"></path>${segments}${singlePoint}
+      <path class="sparkline-fill" d="${fillPath}" fill="url(#${gradientId})"></path>${thresholdZone}${thresholdLine}${segments}${singlePoint}
       ${last ? `<circle class="sparkline-last-point${breached ? " breached" : ""}" cx="${x(points.length - 1).toFixed(1)}" cy="${y(last.value).toFixed(1)}" r="3.5"></circle>` : ""}
     </svg>`;
   }
 
-  function metricPanel({ title, value, status, evidence, chart, caption, subline, extraClass = "", breachTag = false }) {
+  function metricPanel({ title, value, status, evidence, chart, caption, subline, extraClass = "", breachTag = false, sampleCount }) {
     const unavailable = status === "UNAVAILABLE";
     return `<section class="metric-panel ${extraClass}">
-      <div class="metric-heading"><h3>${esc(title)}</h3><span class="${breachTag ? "breach-value " : ""}factor-value${unavailable ? " unavailable" : ""}">${esc(unavailable ? "not comparable" : value)}${breachTag ? '<span class="breach-tag">BREACH</span>' : ""}</span></div>
+      <div class="metric-heading"><h3>${esc(title)}</h3><span class="${breachTag ? "breach-value " : ""}factor-value${unavailable ? " unavailable" : ""}">${esc(unavailable ? "not comparable" : value)}${breachTag ? `<span class="breach-tag">BREACH · ${esc(sampleCount ?? 0)} samples</span>` : ""}</span></div>
       ${chart ?? ""}
       ${caption ? `<p class="series-caption">${esc(caption)}</p>` : ""}
       ${subline ? `<p class="metric-subline">${esc(subline)}</p>` : ""}
@@ -196,7 +202,7 @@
       );
       return `<div class="concentration-unavailable">
         <span class="radar-sweep" aria-hidden="true"></span>
-        <span>Waiting for comparable history (${remaining.toFixed(1)}h remaining)</span>
+        <span>${noRemainingHours(remaining) ? concentrationNotComparable : `Waiting for comparable history (${remaining.toFixed(1)}h remaining)`}</span>
       </div>`;
     }
     return `<div class="donut-wrap">
@@ -205,7 +211,7 @@
         <circle class="donut-value" cx="36" cy="36" r="${radius}" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}"></circle>
         <text class="donut-label" x="36" y="37">${available ? `${share.toFixed(0)}%` : "N/A"}</text>
       </svg>
-      <div><span class="${factor.breached && available ? "breach-value " : ""}factor-value${available ? "" : " unavailable"}">${available ? `${share.toFixed(1)}% top-10 share` : "not comparable"}${factor.breached && available ? '<span class="breach-tag">BREACH</span>' : ""}</span>
+      <div><span class="${factor.breached && available ? "breach-value " : ""}factor-value${available ? "" : " unavailable"}">${available ? `${share.toFixed(1)}% top-10 share` : "not comparable"}${factor.breached && available ? `<span class="breach-tag">BREACH · ${esc(concentrationSampleCount(token))} samples</span>` : ""}</span>
       ${available ? `<p class="metric-subline">Drift: ${esc(signed(factor.changeTop10PctPoints, " pp"))} · breach at +${factor.thresholdPctPoints.toFixed(1)} pp</p>` : ""}</div>
     </div>`;
   }
@@ -219,6 +225,7 @@
     ].filter(([, factor]) => factor.status === "UNAVAILABLE");
     const missing = factors.map(([name, factor]) => {
       const remaining = Math.max(0, factor.minimumHours - factor.hours);
+      if (name === "Concentration" && noRemainingHours(remaining)) return concentrationNotComparable;
       const reason = factor.unavailableReason ?? "required comparable data is unavailable";
       const remainingText = remaining > 0
         ? `${remaining.toFixed(1)}h of history still needed`
@@ -244,6 +251,14 @@
     return `${stats.sampleCount} samples, max gap ${formatGapMinutes(stats.largestGapMinutes)}`;
   }
 
+  function noRemainingHours(hours) {
+    return Number(hours.toFixed(1)) === 0;
+  }
+
+  function concentrationSampleCount(token) {
+    return token.factorSeriesStats?.concentrationDrift?.sampleCount ?? 0;
+  }
+
   function cardSummary(token) {
     const availableBreaches = [
       token.factors.holderTrend,
@@ -261,11 +276,55 @@
         ["pinned-pool liquidity", token.coverage.factors.liquidityDecay],
         ["holder", token.coverage.factors.holderTrend],
       ].filter(([, factor]) => factor.status === "UNAVAILABLE")
-        .map(([name, factor]) => `${Number(Math.max(0, factor.minimumHours - factor.hours).toFixed(1))}h more ${name} history`)
+        .map(([name, factor]) => {
+          const remaining = Math.max(0, factor.minimumHours - factor.hours);
+          return name === "concentration" && noRemainingHours(remaining)
+            ? concentrationNotComparable
+            : `${Number(remaining.toFixed(1))}h more ${name} history`;
+        })
         .join(" and ")
       : "";
     const coverageCopy = missing ? ` Missing: ${missing}.` : "";
     return `${availableBreaches} of 3 factors past threshold. Engine verdict: ${token.verdict}.${coverageCopy}`;
+  }
+
+  function engineLogLines(timestamp, factors, verdict, stats = {}, synthetic = false) {
+    const prefix = `${timestamp}${synthetic ? " · SYNTHETIC" : ""}`;
+    const lines = [];
+    const holder = factors.holderTrend;
+    const concentration = factors.concentrationDrift;
+    const liquidity = factors.liquidityDecay;
+    lines.push(holder.status === "AVAILABLE"
+      ? `${prefix} · Holders 72h: ${signed(holder.change72hPct)} (exit signal ${signed(holder.thresholds.change72hPct)}): ${holder.breached ? "breached" : "not breached"}`
+      : `${prefix} · Holders 72h: not comparable`);
+    const poolSamples = stats.liquidityDecay?.sampleCount;
+    lines.push(liquidity.status === "AVAILABLE"
+      ? `${prefix} · Pool reserve: ${signed(liquidity.changeReservePct)}${Number.isSafeInteger(poolSamples) ? ` over ${poolSamples} samples` : ""}: ${liquidity.breached ? "breached" : "not breached"}`
+      : `${prefix} · Pool reserve: not comparable`);
+    lines.push(concentration.status === "AVAILABLE"
+      ? `${prefix} · Concentration: ${signed(concentration.changeTop10PctPoints, " pp")} (exit signal +${concentration.thresholdPctPoints.toFixed(1)} pp): ${concentration.breached ? "breached" : "not breached"}`
+      : `${prefix} · Concentration: not comparable`);
+    const availableBreaches = [holder, concentration, liquidity]
+      .filter((factor) => factor.status === "AVAILABLE" && factor.breached).length;
+    lines.push(`${prefix} · Verdict ${verdict}: ${availableBreaches} of 3 factors`);
+    return lines;
+  }
+
+  function engineLog(timestamp, factors, verdict, stats, synthetic = false) {
+    const label = synthetic ? "SYNTHETIC ENGINE LOG" : "ENGINE LOG";
+    return `<details class="engine-log"><summary>${label}</summary><pre>${esc(engineLogLines(timestamp, factors, verdict, stats, synthetic).join("\n"))}</pre></details>`;
+  }
+
+  function verdictFactorsLine(token) {
+    if (token.verdict !== "WATCH" && token.verdict !== "EXIT") return "";
+    const factors = [
+      ["holders", token.factors.holderTrend],
+      ["concentration", token.factors.concentrationDrift],
+      ["liquidity", token.factors.liquidityDecay],
+    ];
+    const used = factors.filter(([, factor]) => factor.status === "AVAILABLE").map(([name]) => name);
+    const unavailable = factors.filter(([, factor]) => factor.status === "UNAVAILABLE").map(([name]) => name);
+    return `Verdict used: ${used.join(", ") || "none"}. Unavailable: ${unavailable.join(", ") || "none"}.`;
   }
 
   function renderLive() {
@@ -330,6 +389,7 @@
             caption: holderPoints.length ? `Holder count · ${sampleCaption(holderStats)} · dashed line is a 72h threshold guide from first sample` : "Holder history unavailable",
             subline: holder.status === "UNAVAILABLE" ? "not comparable" : `Risk thresholds ${signed(holder.thresholds.change24hPct)} / ${signed(holder.thresholds.change72hPct)}`,
             breachTag: holder.status === "AVAILABLE" && holder.breached,
+            sampleCount: holderStats?.sampleCount,
           })}
           ${metricPanel({
             title: "Pinned-pool liquidity",
@@ -340,17 +400,20 @@
             caption: liquidityPoints.length ? `USD reserve · ${sampleCaption(liquidityStats)} · dashed line is a decay guide from first sample` : "Pinned-pool history unavailable",
             subline: liquidity.status === "UNAVAILABLE" ? "not comparable" : `Risk threshold ${signed(liquidity.thresholdPct)}`,
             breachTag: liquidity.status === "AVAILABLE" && liquidity.breached,
+            sampleCount: liquidityStats?.sampleCount,
           })}
           <section class="metric-panel concentration-panel">
-            <div class="metric-heading"><h3>Top-holder concentration</h3><span class="${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? "breach-value " : ""}factor-value${token.factors.concentrationDrift.status === "UNAVAILABLE" ? " unavailable" : ""}">${token.factors.concentrationDrift.status === "AVAILABLE" ? signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp") : "not comparable"}${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? '<span class="breach-tag">BREACH</span>' : ""}</span></div>
+            <div class="metric-heading"><h3>Top-holder concentration</h3><span class="${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? "breach-value " : ""}factor-value${token.factors.concentrationDrift.status === "UNAVAILABLE" ? " unavailable" : ""}">${token.factors.concentrationDrift.status === "AVAILABLE" ? signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp") : "not comparable"}${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? `<span class="breach-tag">BREACH · ${esc(concentrationSampleCount(token))} samples</span>` : ""}</span></div>
             ${donut(token)}
             <p class="series-caption">${token.series.top10Share?.length ? sampleCaption(concentrationStats) : "no comparable samples"}</p>
             <div class="metric-tools">${evidenceButton([...token.factors.concentrationDrift.evidence, ...(token.series.top10Share ?? []).map((point) => point.evidence)], "Evidence trace")}</div>
           </section>
         </div>
         <p class="card-summary">${esc(cardSummary(token))}</p>
+        ${verdictFactorsLine(token) ? `<p class="verdict-factors">${esc(verdictFactorsLine(token))}</p>` : ""}
         ${missingLine(token)}
-        <p class="card-attribution">On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>. Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>. <a href="https://brand.coingecko.com/resources/attribution-guide" target="_blank" rel="noreferrer">Attribution guide</a>.</p>
+        ${engineLog(summary.exportedAt, token.factors, token.verdict, token.factorSeriesStats)}
+        <p class="card-attribution">On-chain data provided by&nbsp;<a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>.&nbsp;Powered by&nbsp;<a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>.&nbsp;<a href="https://brand.coingecko.com/resources/attribution-guide" target="_blank" rel="noreferrer">Attribution guide</a>.</p>
       </article>`;
     }).join("");
   }
@@ -384,6 +447,7 @@
         color: "holder",
         value: (event) => event.factors.holderTrend.change72hPct,
         threshold: timeline[0]?.factors.holderTrend.thresholds.change72hPct,
+        thresholdDirection: "below",
         unit: "%",
       },
       {
@@ -392,6 +456,7 @@
         color: "concentration",
         value: (event) => event.factors.concentrationDrift.changeTop10PctPoints,
         threshold: timeline[0]?.factors.concentrationDrift.thresholdPctPoints,
+        thresholdDirection: "above",
         unit: " pp",
       },
       {
@@ -400,6 +465,7 @@
         color: "liquidity",
         value: (event) => event.factors.liquidityDecay.changeReservePct,
         threshold: timeline[0]?.factors.liquidityDecay.thresholdPct,
+        thresholdDirection: "below",
         unit: "%",
       },
     ];
@@ -467,12 +533,17 @@
       const selectedDot = selectedValue === null
         ? ""
         : `<circle class="replay-selected-dot ${series.color}" cx="${x(selectedIndex).toFixed(1)}" cy="${y(selectedValue).toFixed(1)}" r="4"></circle>`;
+      const thresholdYValue = y(series.threshold);
+      const thresholdZone = series.thresholdDirection === "above"
+        ? `<rect class="replay-threshold-zone" x="${left}" y="${plotTop.toFixed(1)}" width="${width - left - right}" height="${Math.max(0, thresholdYValue - plotTop).toFixed(1)}"></rect>`
+        : `<rect class="replay-threshold-zone" x="${left}" y="${thresholdYValue.toFixed(1)}" width="${width - left - right}" height="${Math.max(0, plotBottom - thresholdYValue).toFixed(1)}"></rect>`;
       return `<g class="replay-lane ${series.color}">
         <text class="replay-svg-label" x="12" y="${laneTop + labelY}">${esc(series.label)}</text>
         <text class="replay-svg-muted" x="12" y="${laneTop + thresholdY}">threshold ${Number(series.threshold).toFixed(1)}${esc(series.unit)}</text>
         <line class="replay-zero-line" x1="${left}" x2="${width - right}" y1="${plotBottom.toFixed(1)}" y2="${plotBottom.toFixed(1)}"></line>
-        <line class="replay-threshold-line" x1="${left}" x2="${width - right}" y1="${y(series.threshold).toFixed(1)}" y2="${y(series.threshold).toFixed(1)}"></line>
+        ${thresholdZone}
         <path class="replay-area" d="${areaPath}"></path>
+        <line class="replay-threshold-line" x1="${left}" x2="${width - right}" y1="${thresholdYValue.toFixed(1)}" y2="${thresholdYValue.toFixed(1)}"></line>
         <path class="replay-series-line" d="${linePath}"></path>
         ${selectedDot}
       </g>`;
@@ -557,12 +628,18 @@
   function renderGates(event) {
     const gates = syntheticGateResults(event);
     const timestamp = event?.timestamp ?? "synthetic timeline unavailable";
-    gateTarget.innerHTML = gates.map((gate) => `<li class="gate-item${gate.locked ? " locked-gate" : ""}${gate.passed ? "" : " gate-failed"}">
+    const failures = gates.filter((gate) => !gate.passed && !gate.locked).map((gate) => gate.label);
+    const banner = failures.length
+      ? `<li class="gate-result-banner blocked"><strong>VERDICT: EXECUTION BLOCKED</strong><span>Failing gates: ${esc(failures.join(", "))}</span></li>`
+      : gates.some((gate) => !gate.passed && gate.locked)
+        ? '<li class="gate-result-banner locked"><strong>ALL GATES PASSED, LIVE SEND STILL LOCKED</strong></li>'
+        : '<li class="gate-result-banner passed"><strong>ALL GATES PASSED</strong></li>';
+    gateTarget.innerHTML = `${banner}${gates.map((gate) => `<li class="gate-item${gate.locked ? " locked-gate" : ""}${gate.passed ? "" : " gate-failed"}">
       <span class="gate-indicator" aria-hidden="true">${gate.passed ? "✓" : "×"}</span>
       <div class="gate-copy"><strong>${esc(gate.label)}</strong><span class="synthetic-equation">SYNTHETIC · ${esc(gate.equation)}</span>
       <small>Checked at ${esc(timestamp)}</small></div>
-      ${gate.locked ? `<div class="vault-frame" aria-label="Live send locked"><svg viewBox="0 0 48 48" role="img" aria-label="Locked vault"><path class="vault-shackle" d="M14 21v-7a10 10 0 0 1 20 0v7"></path><rect class="vault-body" x="8" y="20" width="32" height="24" rx="4"></rect><circle class="vault-keyhole" cx="24" cy="30" r="3"></circle><path class="vault-keyhole-stem" d="M24 33v5"></path></svg><span>LOCKED</span></div>` : `<span class="gate-status${gate.passed ? "" : " fail"}">${gate.passed ? "PASS" : "BLOCKED"}</span>`}
-    </li>`).join("");
+      ${gate.locked ? `<div class="vault-frame" aria-label="Live send locked"><svg viewBox="0 0 48 48" role="img" aria-label="Locked vault"><path class="vault-shackle" d="M14 21v-7a10 10 0 0 1 20 0v7"></path><rect class="vault-body" x="8" y="20" width="32" height="24" rx="4"></rect><circle class="vault-keyhole" cx="24" cy="30" r="3"></circle><path class="vault-keyhole-stem" d="M24 33v5"></path></svg><span class="locked-badge">LOCKED</span></div>` : `<span class="gate-status${gate.passed ? "" : " fail"}">${gate.passed ? "PASS" : "BLOCKED"}</span>`}
+    </li>`).join("")}`;
     dryRunLog.textContent = [
       "SYNTHETIC DRY-RUN · no wallet, network, signing, or send",
       `Replay point: ${timestamp}`,
@@ -602,7 +679,8 @@
       <p>${esc(scenario.description)}</p>
       <p class="replay-date mono">Timeline point: ${esc(event.timestamp)} · ${index + 1} of ${scenario.timeline.length}</p>
       ${scenario.id === "price-crash" && !exitEvent ? '<p class="no-exit-callout">NO EXIT — price crash alone does not trigger a structural exit.</p>' : ""}
-      ${factorBars(event.factors)}`;
+      ${factorBars(event.factors)}
+      ${engineLog(event.timestamp, event.factors, event.verdict, {}, true)}`;
     timelineTarget.innerHTML = scenario.timeline.map((point, position) => {
       const badge = point.verdict === "EXIT"
         ? `<button class="verdict exit exit-evidence${position === index ? " replay-exit-evidence-pulse" : ""}" type="button" data-exit-position="${position}">EXIT</button>`
@@ -616,6 +694,7 @@
     if (!summary?.dataAsOf) {
       statusAge.textContent = "Unavailable";
       staleFlag.hidden = true;
+      statusBar.classList.remove("stale");
       return;
     }
     const ageMs = Math.max(0, Date.now() - Date.parse(summary.dataAsOf));
@@ -623,6 +702,7 @@
     const minutes = Math.floor((ageMs % 3_600_000) / 60_000);
     statusAge.textContent = `${hours}h ${minutes}m`;
     staleFlag.hidden = ageMs <= 2 * 3_600_000;
+    statusBar.classList.toggle("stale", !staleFlag.hidden);
   }
 
   function showExitEvidence(position) {
