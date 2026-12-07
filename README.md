@@ -4,7 +4,7 @@ ExitGuard is an autonomous Solana position watcher for slow-rug structure: it wa
 
 ## Live demo
 
-Live demo: https://<github-user-or-org>.github.io/ExitGuard/
+Live demo: https://dankano171.github.io/ExitGuard/
 
 ### Screenshots
 
@@ -138,13 +138,13 @@ CoinGecko REST / onchain endpoints
 
 ## Built during the hackathon
 
-ExitGuard was built beginning 1 Dec 2026. The major pieces are the CoinGecko client and probes, data normalizers and evidence ledger, append-only snapshot store, deterministic risk engine, scenario replay, poller and GitHub Actions poll, candidate discovery, static web dashboard and exporter, Jupiter read-only quote test, guarded executor, simulation, memo/report support, and secret-redaction tests.
+ExitGuard was built beginning 5 Dec 2026. The major pieces are the CoinGecko client and probes, data normalizers and evidence ledger, append-only snapshot store, deterministic risk engine, scenario replay, poller and GitHub Actions poll, candidate discovery, static web dashboard and exporter, Jupiter read-only quote test, guarded executor, simulation, memo/report support, and secret-redaction tests.
 
 ## Known limitations
 
 - GitHub Actions uses a cache rather than durable database state; cache misses require bootstrap, and stale cache or cron delays can make coverage incomplete.
 - Concentration and liquidity require 24h comparable history by default. Holder history requires 72h.
-- CoinGecko response credit costs and account-specific rate-limit headers remain unverified.
+- CoinGecko response credit costs and account-specific rate-limit headers
 - WebSocket OnchainOHLCV remains partial/unverified and is unused in the risk engine.
 - Solana's `simulateTransaction` documentation could not be fetched during development due to documentation access limitations; live simulation behaviour is unverified.
 - Jupiter live-build, live-send, and account-plan behavior are not demonstrated.
