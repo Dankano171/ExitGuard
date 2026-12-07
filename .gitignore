@@ -6,3 +6,6 @@ coverage/
 .exitguard/
 reports/
 nohup.out
+watch.log
+nohup.out
+.exitguard/
