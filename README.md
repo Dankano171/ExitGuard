@@ -150,6 +150,7 @@ ExitGuard was built beginning 5 Dec 2026. The major pieces are the CoinGecko cli
 - Jupiter live-build, live-send, and account-plan behavior are not demonstrated.
 - No wallet-connect UI is included; an agent wallet is environment-configured.
 - `npm audit` reports 4 moderate transitive advisories via `@solana/web3.js` (`stream-json`, `uuid`); fixes require a breaking upgrade and are assessed low risk for a local agent.
+- The guard and check CLIs evaluate only the local snapshot store. The published dashboard uses the history accumulated by the GitHub Actions poller, so the two can differ.
 
 ## Attribution and caveats
 
