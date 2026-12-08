@@ -6,6 +6,10 @@ ExitGuard is an autonomous Solana position watcher for slow-rug structure: it wa
 
 Live demo: https://dankano171.github.io/ExitGuard/
 
+## YouTube 
+
+https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht
+
 ### Screenshots
 
 
