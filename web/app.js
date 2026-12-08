@@ -10,8 +10,8 @@
   const statusTokens = document.querySelector("#status-tokens");
   const statusRequests = document.querySelector("#status-requests");
   const statusLastPoll = document.querySelector("#status-last-poll");
-  const requestCountWrap = document.querySelector("#request-count-wrap");
   const statusBar = document.querySelector(".status-bar");
+  const requestCountWrap = document.querySelector("#request-count-wrap");
   const staleFlag = document.querySelector("#stale-flag");
   const evidenceDrawer = document.querySelector("#evidence-drawer");
   const evidenceContent = document.querySelector("#evidence-content");
@@ -30,6 +30,7 @@
   const themeToggle = document.querySelector("#theme-toggle");
   const evidenceSets = [];
   let playbackTimer;
+  const staleAfterMs = 90 * 60 * 1000;
   const concentrationNotComparable =
     "Top-10 holders changed between samples; not comparable, not used in this verdict";
 
@@ -348,8 +349,10 @@
     if (lastPoll?.status && lastPoll.status !== "unknown" && lastPoll.at) {
       const pollTime = new Date(lastPoll.at);
       statusLastPoll.textContent = `${lastPoll.status === "success" ? "success" : "failure"} at ${pollTime.toLocaleString()}`;
+      statusLastPoll.className = `mono poll-health ${lastPoll.status}`;
     } else {
       statusLastPoll.textContent = "unknown";
+      statusLastPoll.className = "mono poll-health unknown";
     }
     exportMeta.textContent = "Live cards are a snapshot of exported local history.";
     if (summary?.status === "no-live-data") {
@@ -701,7 +704,7 @@
     const hours = Math.floor(ageMs / 3_600_000);
     const minutes = Math.floor((ageMs % 3_600_000) / 60_000);
     statusAge.textContent = `${hours}h ${minutes}m`;
-    staleFlag.hidden = ageMs <= 2 * 3_600_000;
+    staleFlag.hidden = ageMs <= staleAfterMs;
     statusBar.classList.toggle("stale", !staleFlag.hidden);
   }
 

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, mkdir, readdir, writeFile, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, mkdir, readdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -46,16 +46,20 @@ describe("static web data export", () => {
     const scenarioDirectory = join(process.cwd(), "scenarios");
     const snapshotRoot = join(directory, "snapshots");
     const outputDirectory = join(directory, "web", "data");
+    const snapshotHtmlPath = join(directory, "index.html");
     await mkdir(outputDirectory, { recursive: true });
     const watchlistPath = join(directory, "watchlist.txt");
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
 
     await exportWebData({
       watchlistPath,
       snapshotRoot,
       pollerStatePath: join(directory, "missing-poller-state.json"),
+      pollHealthPath: join(directory, "missing-poll-health.json"),
       scenarioDirectory,
       outputDirectory,
+      snapshotHtmlPath,
       policy,
       evaluatedAt: "2026-12-06T00:00:00.000Z",
     });
@@ -63,11 +67,16 @@ describe("static web data export", () => {
     const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
       status: string;
       message: string;
+      lastPoll: { status: string; at: string | null };
       tokens: unknown[];
     };
     expect(summary.status).toBe("no-live-data");
     expect(summary.tokens).toEqual([]);
     expect(summary.message).toContain("No poll snapshot cache");
+    expect(summary.lastPoll).toEqual({ status: "unknown", at: null });
+    const html = await readFile(snapshotHtmlPath, "utf8");
+    expect(html).toContain("No watched mints.");
+    expect(html).not.toContain("Dfh5&hellip;pump");
   });
 
   it("exports only derived live and synthetic replay data", async () => {
@@ -75,16 +84,20 @@ describe("static web data export", () => {
     const scenarioDirectory = join(process.cwd(), "scenarios");
     const snapshotRoot = join(directory, "snapshots");
     const outputDirectory = join(directory, "web", "data");
+    const snapshotHtmlPath = join(directory, "index.html");
     await mkdir(snapshotRoot, { recursive: true });
     const watchlistPath = join(directory, "watchlist.txt");
     await writeFile(watchlistPath, `${mint}\n${mint}\n`, "utf8");
+    await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
 
     await exportWebData({
       watchlistPath,
       snapshotRoot,
       pollerStatePath: join(directory, "missing-poller-state.json"),
+      pollHealthPath: join(directory, "missing-poll-health.json"),
       scenarioDirectory,
       outputDirectory,
+      snapshotHtmlPath,
       policy,
       evaluatedAt: "2026-12-06T00:00:00.000Z",
     });
@@ -93,6 +106,7 @@ describe("static web data export", () => {
     const slowRug = JSON.parse(await readFile(join(outputDirectory, "replay-slow-rug.json"), "utf8")) as unknown;
     const priceCrash = JSON.parse(await readFile(join(outputDirectory, "replay-price-crash.json"), "utf8")) as unknown;
     const bundledData = await readFile(join(directory, "web", "data.js"), "utf8");
+    const html = await readFile(snapshotHtmlPath, "utf8");
     const outputs = { summary, slowRug, priceCrash, bundledData };
     const replayTimeline = (slowRug as {
       timeline: Array<{ factors: Record<string, { status: string; unavailableReason: string | null }> }>;
@@ -101,6 +115,8 @@ describe("static web data export", () => {
     expect(summary).toHaveProperty("tokens");
     expect(summary).toHaveProperty("exportedAt");
     expect((summary as { tokens: unknown[] }).tokens).toEqual([]);
+    expect(html).toContain("No watched mints.");
+    expect(html).not.toContain("Dfh5&hellip;pump");
     expect(slowRug).toHaveProperty("label", "SYNTHETIC");
     expect(priceCrash).toHaveProperty("label", "SYNTHETIC");
     expect(replayTimeline.length).toBeGreaterThan(0);
@@ -123,6 +139,7 @@ describe("static web data export", () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-series-"));
     const snapshotRoot = join(directory, "snapshots");
     const outputDirectory = join(directory, "web", "data");
+    const snapshotHtmlPath = join(directory, "index.html");
     const watchlistPath = join(directory, "watchlist.txt");
     const pollerStatePath = join(directory, "poller-state.json");
     const store = new SnapshotStore(snapshotRoot);
@@ -130,9 +147,15 @@ describe("static web data export", () => {
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
     await writeFile(pollerStatePath, JSON.stringify({ requestsUsed: 321, tokens: {} }), "utf8");
     const pollResultsPath = join(directory, "poll-once-results.json");
+    const pollHealthPath = join(directory, "poll-health.json");
+    await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
     await writeFile(pollResultsPath, JSON.stringify([
       { mint, verdict: "INSUFFICIENT_DATA" },
     ]), "utf8");
+    await writeFile(pollHealthPath, JSON.stringify({
+      status: "failure",
+      at: "2026-12-06T17:59:00.000Z",
+    }), "utf8");
 
     const evidence = (endpoint: string, fetchedAt: string): EvidenceContext => ({
       endpoint,
@@ -186,16 +209,27 @@ describe("static web data export", () => {
       snapshotRoot,
       pollerStatePath,
       pollResultsPath,
+      pollHealthPath,
       scenarioDirectory: join(process.cwd(), "scenarios"),
       outputDirectory,
+      snapshotHtmlPath,
       policy,
       evaluatedAt: new Date(latest).toISOString(),
     });
     const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
       tokensWatched: number;
       cumulativeRequests: number;
+      exportedAt: string;
       lastPoll: { status: "success" | "failure" | "unknown"; at: string | null };
       tokens: Array<{
+        verdict: string;
+        dataAsOf: string | null;
+        dataAgeMinutes: number | null;
+        factors: {
+          holderTrend: { status: string };
+          concentrationDrift: { status: string };
+          liquidityDecay: { status: string };
+        };
         factorSeriesStats: {
           holderTrend: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
           concentrationDrift: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
@@ -229,8 +263,7 @@ describe("static web data export", () => {
     const token = summary.tokens[0]!;
     expect(summary.tokensWatched).toBe(1);
     expect(summary.cumulativeRequests).toBe(321);
-    expect(summary.lastPoll.status).toBe("success");
-    expect(summary.lastPoll.at).toBeTruthy();
+    expect(summary.lastPoll).toEqual({ status: "failure", at: "2026-12-06T17:59:00.000Z" });
     expect(token.series.holders.length).toBe(48);
     expect(token.series.liquidity.length).toBeLessThanOrEqual(48);
     expect(token.series.top10Share.length).toBeLessThanOrEqual(48);
@@ -252,6 +285,24 @@ describe("static web data export", () => {
       }
     }
     assertNoSensitiveFieldNames(summary);
+    const html = await readFile(snapshotHtmlPath, "utf8");
+    expect(html).toContain("Dfh5&hellip;pump");
+    expect(html).toContain("Last poll: failure at 2026-12-06T17:59:00.000Z");
+    expect(html).toContain(`datetime="${summary.exportedAt}"`);
+    expect(html).toContain("Factors used");
+    expect(html).toContain("Unavailable");
+    const labels = [
+      ["Holders", token.factors.holderTrend.status],
+      ["Concentration", token.factors.concentrationDrift.status],
+      ["Liquidity", token.factors.liquidityDecay.status],
+    ] as const;
+    expect(html).toContain(labels.filter(([, status]) => status === "AVAILABLE").map(([label]) => label).join(", "));
+    expect(html).toContain(labels.filter(([, status]) => status === "UNAVAILABLE").map(([label]) => label).join(", ") || "None");
+    const expectedAge = token.dataAgeMinutes === null
+      ? "Unavailable"
+      : `${Math.floor(token.dataAgeMinutes / 60)}h ${token.dataAgeMinutes % 60}m`;
+    expect(html).toContain(`<td>${expectedAge}</td>`);
+    expect(token.dataAsOf).toBeTruthy();
   });
 
   it("keeps all web assets local except explicit attribution links", async () => {
@@ -309,7 +360,10 @@ describe("static web data export", () => {
     expect(app).toContain("thresholdDirection: \"above\"");
     expect(app).toContain("thresholdDirection: \"below\"");
     expect(app).toContain("1200");
+    expect(app).toContain("const staleAfterMs = 90 * 60 * 1000;");
+    expect(app).toContain('className = `mono poll-health ${lastPoll.status}`');
     expect(css).toContain("body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6; }");
+    expect(css).toContain(".poll-health.failure { color: var(--danger); font-weight: 800; }");
     expect(css).toContain(".status-bar.stale { border: 1px solid var(--watch); }");
     expect(css).toContain(".threshold-zone { fill: color-mix(in srgb, var(--danger) 10%, transparent); }");
     expect(css).toContain(".replay-threshold-zone { fill: color-mix(in srgb, var(--danger) 9%, transparent); }");

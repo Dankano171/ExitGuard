@@ -14,6 +14,7 @@ await exportWebData({
   snapshotRoot: fileURLToPath(new URL(".exitguard/snapshots", root)),
   pollerStatePath: fileURLToPath(new URL(".exitguard/poller-state.json", root)),
   pollResultsPath: fileURLToPath(new URL(".exitguard/poll-once-results.json", root)),
+  pollHealthPath: fileURLToPath(new URL(".exitguard/poll-health.json", root)),
   scenarioDirectory: fileURLToPath(new URL("scenarios/", root)),
   outputDirectory: fileURLToPath(new URL("web/data/", root)),
   snapshotHtmlPath: fileURLToPath(new URL("web/index.html", root)),

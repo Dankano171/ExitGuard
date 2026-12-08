@@ -14,7 +14,7 @@ const POLICY_FILE = fileURLToPath(new URL("../config/policy.json", import.meta.u
 const WATCHLIST_FILE = resolve(process.cwd(), "watchlist.txt");
 const RESULTS_FILE = resolve(process.cwd(), ".exitguard", "poll-once-results.json");
 const DEFAULT_RUN_CAP = 100;
-const DEFAULT_GLOBAL_CAP = 20_000;
+const DEFAULT_MONTHLY_REQUEST_CAP = 20_000;
 
 interface PollSummaryRow {
   mint: string;
@@ -66,9 +66,9 @@ async function writeSummary(rows: PollSummaryRow[]): Promise<void> {
 async function main(): Promise<void> {
   const tokenAddresses = await loadWatchlist();
   const runCap = positiveInteger(process.env.COINGECKO_RUN_REQUEST_CAP, DEFAULT_RUN_CAP, "COINGECKO_RUN_REQUEST_CAP");
-  const globalCreditCap = positiveInteger(
+  const monthlyRequestCap = positiveInteger(
     process.env.COINGECKO_CREDIT_CAP,
-    DEFAULT_GLOBAL_CAP,
+    DEFAULT_MONTHLY_REQUEST_CAP,
     "COINGECKO_CREDIT_CAP",
   );
   const config = configFromEnv();
@@ -86,13 +86,14 @@ async function main(): Promise<void> {
       if (runRequests >= runCap) {
         throw new Error(`Per-run CoinGecko request cap reached (${runCap})`);
       }
-      await stateStore.reserveRequest(globalCreditCap);
+      await stateStore.reserveRequest(monthlyRequestCap);
       runRequests += 1;
     },
   });
 
   console.log("Data provided by CoinGecko / GeckoTerminal.");
   const rows: PollSummaryRow[] = [];
+  let failedTokens = 0;
   for (const tokenAddress of tokenAddresses) {
     const result = await runPollOnce({
       tokenAddress,
@@ -104,6 +105,7 @@ async function main(): Promise<void> {
     for (const error of result.errors) {
       console.error(`${tokenAddress}: ${error}`);
     }
+    if (result.errors.length > 0) failedTokens += 1;
     const row: PollSummaryRow = {
       mint: tokenAddress,
       verdict: result.report.verdict,
@@ -118,8 +120,12 @@ async function main(): Promise<void> {
   const finalState = await stateStore.read();
   console.log(
     `Requests used this run: ${client.requestsMade}/${runCap}; ` +
-    `cumulative: ${finalState.requestsUsed}/${globalCreditCap}.`,
+    `cumulative: ${finalState.requestsUsed}; ` +
+    `this month: ${finalState.requestsThisMonth ?? 0}/${monthlyRequestCap} requests.`,
   );
+  if (failedTokens > 0) {
+    throw new Error(`Polling completed with errors for ${failedTokens} token(s)`);
+  }
 }
 
 main().catch((error: unknown) => {

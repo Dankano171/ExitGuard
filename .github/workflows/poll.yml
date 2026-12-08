@@ -9,13 +9,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: poll
+  group: pages
   cancel-in-progress: false
 
 jobs:
-  poll:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -38,12 +40,31 @@ jobs:
             exitguard-state-
 
       - name: Poll watchlist once
+        id: poll
+        continue-on-error: true
         run: npm run poll:once
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
           COINGECKO_BASE_URL: ${{ secrets.COINGECKO_BASE_URL }}
           COINGECKO_KEY_HEADER: ${{ secrets.COINGECKO_KEY_HEADER }}
-          COINGECKO_CREDIT_CAP: "20000"
+          COINGECKO_RUN_REQUEST_CAP: "100"
+          COINGECKO_CREDIT_CAP: "500000"
+
+      - name: Record poll health
+        if: always()
+        env:
+          POLL_OUTCOME: ${{ steps.poll.outcome }}
+        run: |
+          mkdir -p .exitguard
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            const health = {
+              status: process.env.POLL_OUTCOME === "success" ? "success" : "failure",
+              at: new Date().toISOString()
+            };
+            writeFileSync(".exitguard/poll-health.json", `${JSON.stringify(health)}\n`, { mode: 0o600 });
+            process.stdout.write(`Poll health: ${health.status} at ${health.at}\n`);
+          '
 
       - name: Save poll state
         if: always()
@@ -52,27 +73,31 @@ jobs:
           path: .exitguard
           key: exitguard-state-${{ github.run_id }}
 
-      - name: Write verdict summary
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo "## ExitGuard poll"
-            echo
-            echo "Data provided by CoinGecko / GeckoTerminal"
-            echo
-            if [ -f .exitguard/poll-once-results.json ]; then
-              node --input-type=module -e '
-                import { readFileSync } from "node:fs";
-                const rows = JSON.parse(readFileSync(".exitguard/poll-once-results.json", "utf8"));
-                console.log("| Mint | Verdict | Holder coverage (hours) | Concentration coverage (hours) | Liquidity coverage (hours) |");
-                console.log("|---|---|---:|---:|---:|");
-                for (const row of rows) {
-                  console.log(`| ${row.mint} | ${row.verdict} | ${row.holderCoverageHours.toFixed(1)} | ${row.concentrationCoverageHours.toFixed(1)} | ${row.liquidityCoverageHours.toFixed(1)} |`);
-                }
-              '
-            else
-              echo "No poll results were produced."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Export static demo data
+        run: npm run export-web
 
+      - name: Run web export sensitivity test
+        run: npx vitest run tests/web-export.test.ts
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -12,6 +12,8 @@ const tokenStateSchema = z.object({
 
 const stateSchema = z.object({
   requestsUsed: z.number().int().nonnegative(),
+  creditMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+  requestsThisMonth: z.number().int().nonnegative().optional(),
   tokens: z.record(z.string(), tokenStateSchema),
 });
 
@@ -41,11 +43,22 @@ export class PollerStateStore {
     }
   }
 
-  async reserveRequest(cap: number): Promise<number> {
+  async reserveRequest(cap: number, now = new Date()): Promise<number> {
     const state = await this.read();
-    if (state.requestsUsed >= cap) throw new CreditCapReached(cap);
+    const creditMonth = now.toISOString().slice(0, 7);
+    const requestsThisMonth = state.creditMonth === creditMonth
+      ? state.requestsThisMonth ?? 0
+      : state.creditMonth === undefined
+        ? state.requestsThisMonth ?? state.requestsUsed
+        : 0;
+    if (requestsThisMonth >= cap) throw new CreditCapReached(cap);
     const requestsUsed = state.requestsUsed + 1;
-    await this.write({ ...state, requestsUsed });
+    await this.write({
+      ...state,
+      requestsUsed,
+      creditMonth,
+      requestsThisMonth: requestsThisMonth + 1,
+    });
     return requestsUsed;
   }
 
@@ -61,7 +74,12 @@ export class PollerStateStore {
 
   async resetRequestCount(): Promise<void> {
     const state = await this.read();
-    await this.write({ ...state, requestsUsed: 0 });
+    await this.write({
+      ...state,
+      requestsUsed: 0,
+      creditMonth: new Date().toISOString().slice(0, 7),
+      requestsThisMonth: 0,
+    });
   }
 
   private async write(state: PollerState): Promise<void> {

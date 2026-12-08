@@ -70,7 +70,7 @@ ExitGuard reads real CoinGecko onchain responses from fixtures and live requests
 | `GET /onchain/wallets/{address}/balances?networks=solana` | Read-only wallet-balance research | Analyst or above according to the reference; live HTTP 200 verified |
 | `GET /onchain/pools/megafilter?...` | Candidate discovery pool filtering | HTTP 200 live verified; candidate command uses at most 13 requests |
 
-The normal live check makes five HTTP requests. `npm run poll:once` makes holders-chart, top-holders, and pinned-pool-detail requests for each mint, plus first-sight pool discovery if no pool address is stored. The Actions poll uses a 30-minute cron schedule, 48 runs per day, a 100-request per-run cap, and a 20,000-request global default. Candidate discovery is capped below 15 requests.
+The normal live check makes five HTTP requests. `npm run poll:once` makes holders-chart, top-holders, and pinned-pool-detail requests for each mint, plus first-sight pool discovery if no pool address is stored. The Actions poll-and-deploy workflow targets a 30-minute cron cadence and supports manual dispatch; GitHub scheduled events are best-effort and may be delayed or skipped. It exports and deploys in the same workflow run, caps polling at 100 requests per run and 500,000 requests per UTC month, and records the last poll outcome in the dashboard. CoinGecko REST credit costs were not verified, so request counts are a conservative operational budget rather than confirmed account credit debits. Candidate discovery is capped below 15 requests.
 
 The WebSocket OnchainOHLCV script and stream fields are honest partial/unverified status: live attempts received updates but did not complete three-update verification, and the polling/data engine does not use WebSocket data.
 

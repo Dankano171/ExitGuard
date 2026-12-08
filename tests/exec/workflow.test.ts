@@ -10,6 +10,23 @@ describe("poll workflow execution separation", () => {
     expect(workflow).not.toContain("AGENT_WALLET_SECRET");
     expect(workflow).not.toContain("EXECUTE_LIVE");
   });
+
+  it("polls and deploys on schedule and dispatch within the request budgets", async () => {
+    const workflow = await readFile(
+      new URL("../../.github/workflows/poll.yml", import.meta.url),
+      "utf8",
+    );
+    expect(workflow).toContain('cron: "7,37 * * * *"');
+    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain('COINGECKO_RUN_REQUEST_CAP: "100"');
+    expect(workflow).toContain('COINGECKO_CREDIT_CAP: "500000"');
+    expect(workflow).toContain("npm run poll:once");
+    expect(workflow).toContain("npm run export-web");
+    expect(workflow).toContain("poll-health.json");
+    expect(workflow).toContain("actions/upload-pages-artifact@v5");
+    expect(workflow).toContain("actions/deploy-pages@v5");
+    expect(workflow).toContain("needs: build");
+  });
 });
 
 describe("Pages workflow separation", () => {
@@ -35,5 +52,6 @@ describe("Pages workflow separation", () => {
     );
     expect(workflow).toContain("path: web");
     expect(workflow).not.toContain("pull_request");
+    expect(workflow).not.toContain("workflow_run:");
   });
 });

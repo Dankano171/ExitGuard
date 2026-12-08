@@ -1,17 +1,14 @@
 name: Deploy ExitGuard web
 
 on:
-  workflow_run:
-    workflows:
-      - "CoinGecko poll"
-    types:
-      - completed
   workflow_dispatch:
   push:
     branches:
       - main
     paths:
       - "web/**"
+      - "scripts/export-web.ts"
+      - "src/web/export.ts"
 
 concurrency:
   group: pages
@@ -21,7 +18,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     permissions:
       contents: read
     steps:

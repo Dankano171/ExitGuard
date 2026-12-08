@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -123,5 +123,41 @@ describe("poller persistence and credit cap", () => {
     })).rejects.toBeInstanceOf(CreditCapReached);
     expect(getFetchCount()).toBe(1);
     expect((await stateStore.read()).requestsUsed).toBe(1);
+  });
+
+  it("enforces the monthly cap and starts a fresh budget in the next UTC month", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-monthly-credit-cap-"));
+    const statePath = join(directory, "state.json");
+    const stateStore = new PollerStateStore(statePath);
+    await writeFile(statePath, JSON.stringify({
+      requestsUsed: 500_000,
+      creditMonth: "2026-12",
+      requestsThisMonth: 500_000,
+      tokens: {},
+    }));
+
+    await expect(stateStore.reserveRequest(500_000, new Date("2026-12-31T23:59:59.000Z")))
+      .rejects.toBeInstanceOf(CreditCapReached);
+    expect(await stateStore.reserveRequest(500_000, new Date("2027-01-01T00:00:00.000Z"))).toBe(500_001);
+    await expect(stateStore.read()).resolves.toMatchObject({
+      requestsUsed: 500_001,
+      creditMonth: "2027-01",
+      requestsThisMonth: 1,
+    });
+  });
+
+  it("uses the legacy cumulative count as a conservative first-month budget", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-monthly-credit-migration-"));
+    const statePath = join(directory, "legacy-state.json");
+    await writeFile(statePath, JSON.stringify({ requestsUsed: 250, tokens: {} }));
+    const stateStore = new PollerStateStore(statePath);
+
+    await stateStore.reserveRequest(500_000, new Date("2026-12-08T00:00:00.000Z"));
+
+    await expect(stateStore.read()).resolves.toMatchObject({
+      requestsUsed: 251,
+      creditMonth: "2026-12",
+      requestsThisMonth: 251,
+    });
   });
 });
