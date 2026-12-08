@@ -171,6 +171,14 @@ h3 { margin: .25rem 0; font-size: 1.05rem; }
 .missing-line { margin: .8rem 0 0; padding: .55rem .65rem; border-left: 2px solid var(--watch); background: var(--surface-soft); color: var(--text); font-size: .71rem; }
 .card-attribution { min-height: 44px; margin-top: .8rem; padding-top: .65rem; border-top: 1px solid var(--line); font-size: .7rem; }
 .empty-state { padding: 1rem; border: 1px dashed var(--line); border-radius: .7rem; color: var(--muted); }
+.snapshot-fallback { grid-column: 1 / -1; min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--surface); }
+.snapshot-fallback h3 { margin: 0 0 .75rem; }
+.snapshot-table-wrap { max-width: 100%; overflow-x: auto; }
+.snapshot-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .75rem; }
+.snapshot-table th, .snapshot-table td { min-width: 7rem; padding: .55rem .65rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.snapshot-table th { color: var(--data); font-weight: 750; }
+.snapshot-table td { color: var(--text); }
+.snapshot-table .snapshot-address { color: var(--muted); font: .72rem var(--numbers); font-variant-numeric: tabular-nums; }
 .replay-section { padding: 1rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--surface-soft); }
 .replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .8rem 0; font-size: .8rem; }
 .replay-controls select { flex: 1 1 200px; }

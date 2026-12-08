@@ -16,6 +16,7 @@ await exportWebData({
   pollResultsPath: fileURLToPath(new URL(".exitguard/poll-once-results.json", root)),
   scenarioDirectory: fileURLToPath(new URL("scenarios/", root)),
   outputDirectory: fileURLToPath(new URL("web/data/", root)),
+  snapshotHtmlPath: fileURLToPath(new URL("web/index.html", root)),
   policy,
 });
 console.log("Exported derived live and synthetic replay data to web/data/.");

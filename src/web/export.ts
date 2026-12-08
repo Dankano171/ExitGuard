@@ -373,10 +373,100 @@ export interface WebExportOptions {
   snapshotRoot: string;
   scenarioDirectory: string;
   outputDirectory: string;
+  snapshotHtmlPath?: string;
   pollerStatePath?: string;
   pollResultsPath?: string;
   policy: RiskPolicy;
   evaluatedAt?: string;
+}
+
+const snapshotStartMarker = "<!-- LATEST_SNAPSHOT_START -->";
+const snapshotEndMarker = "<!-- LATEST_SNAPSHOT_END -->";
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]!);
+}
+
+function formatDataAge(exportTime: string, dataTime: string | null): string {
+  if (!dataTime) return "Unavailable";
+  const ageMinutes = Math.max(0, Math.floor((Date.parse(exportTime) - Date.parse(dataTime)) / 60_000));
+  const hours = Math.floor(ageMinutes / 60);
+  const minutes = ageMinutes % 60;
+  return `${hours}h ${minutes}m`;
+}
+
+function snapshotTable(
+  tokens: Array<{
+    tokenAddress: string;
+    verdict: string;
+    factors: {
+      holderTrend: { status: string };
+      concentrationDrift: { status: string };
+      liquidityDecay: { status: string };
+    };
+  }>,
+  dataTimes: Map<string, string | null>,
+  exportedAt: string,
+): string {
+  const factorRows = [
+    ["Holders", "holderTrend"],
+    ["Concentration", "concentrationDrift"],
+    ["Liquidity", "liquidityDecay"],
+  ] as const;
+  const exportLabel = escapeHtml(exportedAt);
+  const rows = tokens.length
+    ? tokens.map((token) => {
+      const used = factorRows
+        .filter(([, key]) => token.factors[key].status === "AVAILABLE")
+        .map(([label]) => label);
+      const unavailable = factorRows
+        .filter(([, key]) => token.factors[key].status === "UNAVAILABLE")
+        .map(([label]) => label);
+      const address = `${escapeHtml(token.tokenAddress.slice(0, 4))}&hellip;${escapeHtml(token.tokenAddress.slice(-4))}`;
+      const age = escapeHtml(formatDataAge(exportedAt, dataTimes.get(token.tokenAddress) ?? null));
+      return `<tr>
+        <th scope="row" class="snapshot-address">${address}</th>
+        <td>${escapeHtml(token.verdict.replaceAll("_", " "))}</td>
+        <td>${escapeHtml(used.join(", ") || "None")}</td>
+        <td>${escapeHtml(unavailable.join(", ") || "None")}</td>
+        <td><time datetime="${exportLabel}">${exportLabel}</time></td>
+        <td>${age}</td>
+      </tr>`;
+    }).join("")
+    : '<tr><td colspan="6">No watched mints.</td></tr>';
+
+  return `<div class="snapshot-fallback">
+      <h3>Latest snapshot</h3>
+      <div class="snapshot-table-wrap">
+        <table class="snapshot-table">
+          <thead><tr><th scope="col">Mint</th><th scope="col">Verdict</th><th scope="col">Factors used</th><th scope="col">Unavailable</th><th scope="col">Last export</th><th scope="col">Data age</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function writeSnapshotHtml(
+  path: string,
+  tokens: Parameters<typeof snapshotTable>[0],
+  dataTimes: Map<string, string | null>,
+  exportedAt: string,
+): Promise<void> {
+  const html = await readFile(path, "utf8");
+  const start = html.indexOf(snapshotStartMarker);
+  const end = html.indexOf(snapshotEndMarker);
+  if (start < 0 || end < 0 || end < start || html.indexOf(snapshotStartMarker, start + 1) >= 0) {
+    throw new Error("Web index is missing a unique latest-snapshot marker region");
+  }
+  const contentStart = start + snapshotStartMarker.length;
+  const rendered = snapshotTable(tokens, dataTimes, exportedAt);
+  await writeFile(path, `${html.slice(0, contentStart)}\n${rendered}\n${html.slice(end)}`, "utf8");
 }
 
 async function readCumulativeRequestCount(path: string): Promise<number | null> {
@@ -443,6 +533,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     options.pollResultsPath ?? resolve(process.cwd(), ".exitguard", "poll-once-results.json"),
   );
   const liveTokens = [];
+  const tokenDataTimes = new Map<string, string | null>();
   let latestDataAt: string | null = null;
   let hasAnySnapshot = false;
 
@@ -466,6 +557,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       ...liquiditySnapshots.map((snapshot) => snapshot.ts.value),
     ].filter((timestamp) => Number.isFinite(Date.parse(timestamp)));
     const tokenLatest = snapshotTimes.sort((left, right) => Date.parse(left) - Date.parse(right)).at(-1);
+    tokenDataTimes.set(tokenAddress, tokenLatest ?? null);
     if (tokenLatest && (!latestDataAt || Date.parse(tokenLatest) > Date.parse(latestDataAt))) {
       latestDataAt = tokenLatest;
     }
@@ -550,4 +642,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     `window.EXITGUARD_DATA = ${JSON.stringify(exportedFiles)};\n`,
     "utf8",
   );
+  if (options.snapshotHtmlPath) {
+    await writeSnapshotHtml(options.snapshotHtmlPath, liveTokens, tokenDataTimes, exportedAt);
+  }
 }
