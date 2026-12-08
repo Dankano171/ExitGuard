@@ -124,6 +124,7 @@ function printConfiguredLimits(config: ReturnType<typeof executionConfigFromEnv>
     ["MAX_TRADE_USD", config.maxTradeUsd],
     ["MAX_IMPACT_PCT", config.maxImpactPct],
     ["MAX_SLIPPAGE_BPS", config.maxSlippageBps],
+    ["MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS", config.maxComputeUnitPriceMicroLamports],
     ["EXIT_COOLDOWN_HOURS", config.cooldownHours],
     ["MAX_TRADES_PER_DAY", config.maxTradesPerDay],
   ] as const) {

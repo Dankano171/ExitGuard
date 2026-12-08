@@ -1,0 +1,38 @@
+{
+  "inputMint": "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
+  "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "inAmount": "1000000",
+  "outAmount": "1400000",
+  "slippageBps": 100,
+  "priceImpactPct": "-0.012",
+  "routePlan": [
+    {
+      "swapInfo": {
+        "label": "Raydium"
+      }
+    }
+  ],
+  "computeBudgetInstructions": [
+    {
+      "programId": "ComputeBudget111111111111111111111111111111",
+      "accounts": [],
+      "data": "A4gTAAAAAAAA"
+    }
+  ],
+  "setupInstructions": [],
+  "swapInstruction": {
+    "programId": "11111111111111111111111111111111",
+    "accounts": [],
+    "data": ""
+  },
+  "cleanupInstruction": null,
+  "otherInstructions": [],
+  "addressesByLookupTableAddress": null,
+  "blockhashWithMetadata": {
+    "blockhash": [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ],
+    "lastValidBlockHeight": 100
+  }
+}

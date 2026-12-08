@@ -22,6 +22,7 @@ const config = {
   maxTradeUsd: 5,
   maxImpactPct: 3,
   maxSlippageBps: 300,
+  maxComputeUnitPriceMicroLamports: 0,
   cooldownHours: 6,
   maxTradesPerDay: 2,
   stopFile: "STOP",
@@ -74,6 +75,33 @@ describe("execution policy gates", () => {
       EXIT_COOLDOWN_HOURS: "6",
       MAX_TRADES_PER_DAY: "2",
     })).toThrow(/maxImpactPct/);
+  });
+
+  it("defaults the compute-unit-price cap to zero and rejects invalid caps", () => {
+    const parsed = executionConfigFromEnv({
+      JUPITER_API_KEY: "key",
+      SOLANA_RPC_URL: "https://rpc.example.test",
+      AGENT_WALLET_PUBKEY: "11111111111111111111111111111111",
+      EXECUTE_LIVE: "false",
+      MAX_TRADE_USD: "5",
+      MAX_IMPACT_PCT: "3",
+      MAX_SLIPPAGE_BPS: "300",
+      EXIT_COOLDOWN_HOURS: "6",
+      MAX_TRADES_PER_DAY: "2",
+    });
+    expect(parsed.maxComputeUnitPriceMicroLamports).toBe(0);
+    expect(() => executionConfigFromEnv({
+      JUPITER_API_KEY: "key",
+      SOLANA_RPC_URL: "https://rpc.example.test",
+      AGENT_WALLET_PUBKEY: "11111111111111111111111111111111",
+      EXECUTE_LIVE: "false",
+      MAX_TRADE_USD: "5",
+      MAX_IMPACT_PCT: "3",
+      MAX_SLIPPAGE_BPS: "300",
+      MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS: "-1",
+      EXIT_COOLDOWN_HOURS: "6",
+      MAX_TRADES_PER_DAY: "2",
+    })).toThrow(/maxComputeUnitPriceMicroLamports/);
   });
 
   it("refuses a non-EXIT verdict and disabled live mode", () => {

@@ -1,5 +1,6 @@
 import {
   AddressLookupTableAccount,
+  ComputeBudgetInstruction,
   ComputeBudgetProgram,
   Connection,
   PublicKey,
@@ -15,6 +16,7 @@ import type { ExecutionConfig } from "./guards.js";
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const JUPITER_BASE_URL = "https://api.jup.ag";
 const MAX_COMPUTE_UNITS = 1_400_000;
+const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
 export function jupiterConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -47,7 +49,10 @@ const quoteSchema = z.object({
   priceImpact: z.number().finite(),
   slippageBps: z.number().finite().int().min(0).max(10_000),
   routePlan: z.array(routeSchema),
-});
+  router: z.string().min(1),
+  transaction: z.unknown().optional(),
+  errorCode: z.unknown().optional(),
+}).passthrough();
 
 const instructionSchema = z.object({
   programId: z.string(),
@@ -73,6 +78,7 @@ const buildSchema = z.object({
   cleanupInstruction: instructionSchema.nullable(),
   otherInstructions: z.array(instructionSchema),
   addressesByLookupTableAddress: z.record(z.string(), z.array(z.string())).nullable(),
+  computeUnitPrice: z.string().regex(/^\d+$/).optional(),
   blockhashWithMetadata: z.object({
     blockhash: z.array(z.number().int().min(0).max(255)).length(32),
     lastValidBlockHeight: z.number().int().positive(),
@@ -83,6 +89,7 @@ export interface ExitQuote {
   mint: string;
   amountRaw: string;
   outAmountRaw: string;
+  router: string;
   tradeSizeUsd: number;
   impactPct: number;
   slippageBps: number;
@@ -99,6 +106,9 @@ export interface BuiltExitTransaction {
   impactPct: number;
   slippageBps: number;
   tradeSizeUsd: number;
+  outAmountRaw: string;
+  priceImpactPct: string;
+  computeUnitPriceMicroLamports: string;
   routeSummary: string[];
   evidence: Evidence[];
   instructions: TransactionInstruction[];
@@ -132,11 +142,23 @@ export async function quoteExit(
     amount: amountRaw,
     slippageBps: String(slippageBps),
   }, config.jupiterApiKey, fetchImpl);
+  if (
+    typeof body === "object" && body !== null && "errorCode" in body &&
+    body.errorCode !== undefined && body.errorCode !== null
+  ) {
+    throw new Error("Jupiter /swap/v2/order returned errorCode; no usable quote was produced");
+  }
   const parsed = quoteSchema.safeParse(body);
   if (!parsed.success) throw new Error("Jupiter /swap/v2/order response has an invalid documented shape");
   const quote = parsed.data;
+  if (quote.transaction !== undefined && quote.transaction !== null) {
+    throw new Error("Jupiter /swap/v2/order returned a transaction for a quote-only request");
+  }
   if (quote.inputMint !== mint || quote.outputMint !== USDC_MINT || quote.inAmount !== amountRaw) {
     throw new Error("Jupiter /swap/v2/order returned a quote for different swap parameters");
+  }
+  if (!/^[1-9]\d*$/.test(quote.outAmount)) {
+    throw new Error("Jupiter /swap/v2/order returned an invalid output amount");
   }
 
   const tradeSizeUsd = quote.outUsdValue ?? Number(quote.outAmount) / 1_000_000;
@@ -156,6 +178,7 @@ export async function quoteExit(
     mint,
     amountRaw,
     outAmountRaw: quote.outAmount,
+    router: quote.router,
     tradeSizeUsd,
     impactPct: Math.abs(quote.priceImpact),
     slippageBps: quote.slippageBps,
@@ -181,9 +204,14 @@ export async function quoteExit(
 export async function buildExitTx(
   quote: ExitQuote,
   userPubkey: string,
-  config: Pick<ExecutionConfig, "jupiterApiKey"> = jupiterConfigFromEnv(),
+  config: Pick<ExecutionConfig, "jupiterApiKey"> &
+    Partial<Pick<ExecutionConfig, "maxComputeUnitPriceMicroLamports">> = jupiterConfigFromEnv(),
   fetchImpl: typeof fetch = fetch,
 ): Promise<BuiltExitTransaction> {
+  const maxComputeUnitPrice = config.maxComputeUnitPriceMicroLamports ?? 0;
+  if (!Number.isSafeInteger(maxComputeUnitPrice) || maxComputeUnitPrice < 0) {
+    throw new Error("Maximum compute unit price must be a non-negative safe integer");
+  }
   const endpoint = "/swap/v2/build";
   const body = await getJupiterJson(endpoint, {
     inputMint: quote.mint,
@@ -191,6 +219,7 @@ export async function buildExitTx(
     amount: quote.amountRaw,
     taker: userPubkey,
     slippageBps: String(quote.slippageBps),
+    transactionVersion: "0",
   }, config.jupiterApiKey, fetchImpl);
   const parsed = buildSchema.safeParse(body);
   if (!parsed.success) throw new Error("Jupiter /swap/v2/build response has an invalid documented shape");
@@ -202,10 +231,18 @@ export async function buildExitTx(
   ) {
     throw new Error("Jupiter /swap/v2/build returned a transaction for different swap parameters");
   }
+  if (!/^[1-9]\d*$/.test(build.outAmount)) {
+    throw new Error("Jupiter /swap/v2/build returned an invalid output amount");
+  }
 
   const lookupTables = loadLookupTables(build.addressesByLookupTableAddress);
+  const computeBudget = clampComputeUnitPrice(
+    build.computeBudgetInstructions,
+    build.computeUnitPrice,
+    maxComputeUnitPrice,
+  );
   const routeInstructions = [
-    ...build.computeBudgetInstructions.map(toInstruction),
+    ...computeBudget.instructions,
     ...build.setupInstructions.map(toInstruction),
     toInstruction(build.swapInstruction),
     ...(build.cleanupInstruction ? [toInstruction(build.cleanupInstruction)] : []),
@@ -248,6 +285,9 @@ export async function buildExitTx(
     impactPct: Math.max(Math.abs(rawImpact * 100), quote.impactPct),
     slippageBps: build.slippageBps,
     tradeSizeUsd: Math.max(quote.tradeSizeUsd, builtOutputUsd),
+    outAmountRaw: build.outAmount,
+    priceImpactPct: build.priceImpactPct,
+    computeUnitPriceMicroLamports: computeBudget.appliedPrice.toString(),
     routeSummary: build.routePlan.map((step) => step.swapInfo.label ?? "unlabelled route"),
     instructions: routeInstructions,
     lookupTables,
@@ -256,6 +296,13 @@ export async function buildExitTx(
       ...evidenced(Math.abs(rawImpact * 100), context, build.priceImpactPct, "/priceImpactPct").evidence,
       ...evidenced(builtOutputUsd, context, build.outAmount, "/outAmount").evidence,
       ...evidenced(build.slippageBps, context, build.slippageBps, "/slippageBps").evidence,
+      ...evidenced(
+        computeBudget.appliedPrice.toString(),
+        context,
+        computeBudget.rawValue,
+        computeBudget.jsonPointer,
+      ).evidence,
+      ...evidenced(build.outAmount, context, build.outAmount, "/outAmount").evidence,
       ...build.routePlan.map((step, index) =>
         evidenced(step.swapInfo.label ?? "unlabelled route", context, step, `/routePlan/${index}`).evidence[0]!
       ),
@@ -267,9 +314,15 @@ export function finalizeExitTx(
   built: BuiltExitTransaction,
   unitsConsumed: number | null,
 ): BuiltExitTransaction {
+  if (
+    unitsConsumed !== null &&
+    (!Number.isSafeInteger(unitsConsumed) || unitsConsumed < 0)
+  ) {
+    throw new Error("Simulation returned an invalid unitsConsumed value");
+  }
   const computeUnitLimit = unitsConsumed === null
     ? MAX_COMPUTE_UNITS
-    : Math.min(Math.ceil(unitsConsumed * 1.2), MAX_COMPUTE_UNITS);
+    : Math.min(Math.max(1, Math.ceil(unitsConsumed * 1.2)), MAX_COMPUTE_UNITS);
   const transaction = makeTransaction(
     built.payer,
     built.recentBlockhash,
@@ -281,6 +334,32 @@ export function finalizeExitTx(
     throw new Error("Final exit transaction exceeds Solana's 1232-byte transaction limit");
   }
   return { ...built, transaction };
+}
+
+export function appendMemoInstruction(
+  built: BuiltExitTransaction,
+  memo: string,
+): BuiltExitTransaction {
+  if (Buffer.byteLength(memo, "utf8") > 566) {
+    throw new Error("Exit memo exceeds the documented 566-byte Memo program limit");
+  }
+  const memoInstruction = new TransactionInstruction({
+    programId: MEMO_PROGRAM_ID,
+    keys: [],
+    data: Buffer.from(memo, "utf8"),
+  });
+  const instructions = [...built.instructions, memoInstruction];
+  const transaction = makeTransaction(
+    built.payer,
+    built.recentBlockhash,
+    instructions,
+    built.lookupTables,
+    MAX_COMPUTE_UNITS,
+  );
+  if (transaction.serialize().byteLength > 1232) {
+    throw new Error("Built exit transaction with evidence memo exceeds Solana's 1232-byte transaction limit");
+  }
+  return { ...built, instructions, transaction };
 }
 
 export async function simulateTx(
@@ -329,6 +408,70 @@ function toInstruction(instruction: z.infer<typeof instructionSchema>): Transact
     })),
     data: Buffer.from(instruction.data, "base64"),
   });
+}
+
+function clampComputeUnitPrice(
+  rawInstructions: z.infer<typeof instructionSchema>[],
+  rawComputeUnitPrice: string | undefined,
+  maximum: number,
+): {
+  instructions: TransactionInstruction[];
+  appliedPrice: bigint;
+  rawValue: unknown;
+  jsonPointer: string;
+} {
+  const prices: bigint[] = [];
+  const preserved: TransactionInstruction[] = [];
+  let rawValue: unknown = rawComputeUnitPrice ?? "0";
+  let jsonPointer = rawComputeUnitPrice === undefined
+    ? "/computeBudgetInstructions"
+    : "/computeUnitPrice";
+
+  if (rawComputeUnitPrice !== undefined) prices.push(BigInt(rawComputeUnitPrice));
+
+  for (const [index, raw] of rawInstructions.entries()) {
+    const instruction = toInstruction(raw);
+    if (!instruction.programId.equals(ComputeBudgetProgram.programId)) {
+      preserved.push(instruction);
+      continue;
+    }
+
+    const instructionType = ComputeBudgetInstruction.decodeInstructionType(instruction);
+    if (instructionType === "SetComputeUnitPrice") {
+      const { microLamports } =
+        ComputeBudgetInstruction.decodeSetComputeUnitPrice(instruction);
+      const price = typeof microLamports === "bigint"
+        ? microLamports
+        : Number.isSafeInteger(microLamports) && microLamports >= 0
+          ? BigInt(microLamports)
+          : null;
+      if (price === null) throw new Error("Jupiter build returned an invalid compute unit price");
+      prices.push(price);
+      rawValue = raw;
+      jsonPointer = `/computeBudgetInstructions/${index}`;
+      continue;
+    }
+    if (instructionType === "SetComputeUnitLimit") continue;
+    if (instructionType === "RequestUnits") {
+      throw new Error("Jupiter build returned an unsupported legacy compute budget fee instruction");
+    }
+    preserved.push(instruction);
+  }
+
+  const requestedPrice = prices.reduce((maximumPrice, price) =>
+    price > maximumPrice ? price : maximumPrice, 0n);
+  const appliedPrice = requestedPrice > BigInt(maximum)
+    ? BigInt(maximum)
+    : requestedPrice;
+  return {
+    instructions: [
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: appliedPrice }),
+      ...preserved,
+    ],
+    appliedPrice,
+    rawValue,
+    jsonPointer,
+  };
 }
 
 function makeTransaction(

@@ -55,7 +55,18 @@ Run a live check with a Solana mint:
 npm run check -- <mint>
 ```
 
-Optional live execution variables are separate and are documented in the safety section.
+### Run an unsigned live simulation
+
+1. Copy `.env.example` to `.env` if you have not already.
+2. Set `COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, and `COINGECKO_KEY_HEADER`; set `JUPITER_API_KEY` and `SOLANA_RPC_URL`; and set `AGENT_WALLET_PUBKEY` to the public key of a wallet holding the mint. Use a mainnet RPC URL to simulate against mainnet state.
+3. Keep `EXECUTE_LIVE=false` and the numeric safety settings in `.env.example` or set your own fail-closed limits. `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS` defaults to `0`. No wallet secret is required.
+4. Ensure local snapshots have enough history for the risk factors to be comparable, then run:
+
+   ```bash
+   npm run simulate-live -- <mint>
+   ```
+
+The command uses live CoinGecko, Jupiter `/order` and `/build`, and Solana RPC simulation; it appends the evidence-hash Memo instruction and prints the gate trace, `unitsConsumed`, Jupiter `outAmount`, and `priceImpactPct`. It never loads a wallet secret, signs, or sends—even if `EXECUTE_LIVE=true`. The checked-in Jupiter response fixtures are used only by offline unit tests. RPC/provider simulation behavior has not been live-demonstrated.
 
 ## How CoinGecko API is used
 
@@ -79,11 +90,12 @@ The WebSocket OnchainOHLCV script and stream fields are honest partial/unverifie
 
 - CoinGecko onchain endpoints supply Solana mint, holder, pool, concentration, and liquidity data. The onchain poller stores snapshots under `.exitguard/`.
 - Jupiter Swap V2 `/order` supplies a quote. Jupiter `/build` supplies the raw transaction instructions. `JUPITER_API_KEY` is sent only as `x-api-key`.
-- Solana RPC `simulateTransaction` runs before any transaction send. Live RPC behavior and block-confirmation behavior are not live-demonstrated in this project.
+- `npm run simulate-live -- <mint>` runs live position checks, risk evaluation, Jupiter quote/build requests, and an unsigned Solana RPC `simulateTransaction`. It requests `replaceRecentBlockhash: true` and `sigVerify: false`, appends the evidence-hash Memo instruction, and applies a compute-unit limit of 1.2x simulated usage capped at 1,400,000 units. The default `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS=0` clamps the priority fee to zero.
+- `simulate-live` is strictly simulation-only and never loads a wallet secret, signs, or sends, regardless of `EXECUTE_LIVE`. The separate `npm run guard -- <mint>` command is the gated live-send path.
 - A confirmed swap can generate an SPL Memo transaction containing the ExitGuard version, mint, verdict, SHA-256 of the full evidence JSON, and endpoint paths.
 - Live execution expects a dedicated `AGENT_WALLET_PUBKEY` and loads `AGENT_WALLET_SECRET` only in the live-send path.
 
-The quote/test and mock/build/simulation paths are implemented and have unit tests. Jupiter live quote probing has been verified for one mint. Live Jupiter builds, live wallet holding checks, live simulation, live sends, memo sends, and final confirmation have not been demonstrated. Live sends remain disabled unless `EXECUTE_LIVE=true` and every configured refusal gate passes.
+The quote/test and fixture-backed build/simulation paths are implemented and have unit tests. Jupiter live quote probing has been verified for one mint. Live Jupiter builds, wallet-balance checks, and RPC simulation remain unverified; live sends, memo sends, and final confirmation have not been demonstrated.
 
 ## Safety model
 
@@ -95,6 +107,7 @@ Live execution is dry-run by default. The executor refuses unless every applicab
 | `MAX_TRADE_USD` | `5` USD |
 | `MAX_IMPACT_PCT` | `3` percent |
 | `MAX_SLIPPAGE_BPS` | `300` basis points |
+| `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS` | `0` micro-lamports per compute unit |
 | `EXIT_COOLDOWN_HOURS` | `6` hours |
 | `MAX_TRADES_PER_DAY` | `2` |
 | STOP file | A file named `STOP`, or `STOP_FILE` if configured |
@@ -153,6 +166,7 @@ ExitGuard was built beginning 5 Dec 2026. The major pieces are the CoinGecko cli
 - No wallet-connect UI is included; an agent wallet is environment-configured.
 - `npm audit` reports 4 moderate transitive advisories via `@solana/web3.js` (`stream-json`, `uuid`); fixes require a breaking upgrade and are assessed low risk for a local agent.
 - The guard and check CLIs evaluate only the local snapshot store. The published dashboard uses the history accumulated by the GitHub Actions poller, so the two can differ.
+- `simulate-live` is unit-tested with local Jupiter response fixtures and a mocked RPC; no live Solana RPC simulation has been demonstrated. Keep the existing RPC behavior marked unverified until a real invocation succeeds.
 
 ## Attribution and caveats
 

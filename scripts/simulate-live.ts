@@ -1,0 +1,95 @@
+import { Connection } from "@solana/web3.js";
+import { loadDotEnvVariables } from "../src/config/env.js";
+import { renderEvidenceTrace } from "../src/evidence/evidence.js";
+import { executionConfigFromEnv } from "../src/exec/guards.js";
+import { simulateLiveExit } from "../src/exec/simulate-live.js";
+import { renderCompactReport } from "../src/risk/format.js";
+import { checkToken } from "./check.js";
+
+const SIMULATION_ENV_NAMES = [
+  "COINGECKO_BASE_URL",
+  "COINGECKO_API_KEY",
+  "COINGECKO_KEY_HEADER",
+  "COINGECKO_MAX_REQUESTS",
+  "JUPITER_API_KEY",
+  "SOLANA_RPC_URL",
+  "AGENT_WALLET_PUBKEY",
+  "EXECUTE_LIVE",
+  "MAX_TRADE_USD",
+  "MAX_IMPACT_PCT",
+  "MAX_SLIPPAGE_BPS",
+  "MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS",
+  "EXIT_COOLDOWN_HOURS",
+  "MAX_TRADES_PER_DAY",
+  "STOP_FILE",
+] as const;
+
+async function main(): Promise<void> {
+  const mint = process.argv[2];
+  if (!mint || process.argv.length > 3) {
+    throw new Error("Usage: npm run simulate-live -- <mint>");
+  }
+
+  await loadDotEnvVariables(SIMULATION_ENV_NAMES);
+  const config = executionConfigFromEnv();
+  const checked = await checkToken(mint);
+  const connection = new Connection(config.rpcUrl, "confirmed");
+  const result = await simulateLiveExit({
+    mint,
+    report: checked.report,
+    config,
+    connection,
+  });
+
+  console.log(renderCompactReport(checked.report));
+  console.log("SIMULATION ONLY: this command never loads a wallet secret, signs, or sends.");
+  for (const check of result.checks) {
+    const status = check.passed ? "PASS" : "FAIL";
+    console.log(
+      `${status} ${check.name}: ${String(check.actual)} (limit ${String(check.limit)})`,
+    );
+  }
+
+  if (result.quote && result.built) {
+    const outAmountEvidence = result.built.evidence.find((item) =>
+      item.jsonPointer === "/outAmount"
+    );
+    const impactEvidence = result.built.evidence.find((item) =>
+      item.jsonPointer === "/priceImpactPct"
+    );
+    console.log(
+      `Jupiter outAmount: ${result.built.outAmountRaw} | ${outAmountEvidence?.endpoint ?? "/swap/v2/build"}` +
+      ` @${outAmountEvidence?.fetchedAt ?? "unknown"}` +
+      ` /outAmount rawValue=${result.built.outAmountRaw}`,
+    );
+    console.log(
+      `Jupiter priceImpactPct: ${result.built.priceImpactPct} | ${impactEvidence?.endpoint ?? "/swap/v2/build"}` +
+      ` @${impactEvidence?.fetchedAt ?? "unknown"}` +
+      ` /priceImpactPct rawValue=${result.built.priceImpactPct}`,
+    );
+    console.log(`Jupiter router: ${result.quote.router}`);
+  }
+  if (result.simulation) {
+    console.log(
+      `Simulated unitsConsumed: ${result.simulation.unitsConsumed === null ? "unavailable" : result.simulation.unitsConsumed}`,
+    );
+  } else {
+    console.log("Simulated unitsConsumed: not available; no transaction was simulated.");
+  }
+  console.log(
+    `CoinGecko requests used: ${checked.requestsUsed.value} | ` +
+    `${checked.requestsUsed.evidence[0]?.endpoint ?? "unknown"} ` +
+    `@${checked.requestsUsed.evidence[0]?.fetchedAt ?? "unknown"} ` +
+    `/requestsMade rawValue=${checked.requestsUsed.value}`,
+  );
+  console.log("Evidence trace:");
+  console.log(renderEvidenceTrace(result.evidence));
+  console.log("Data provided by CoinGecko / GeckoTerminal.");
+
+  if (result.status === "blocked") process.exitCode = 1;
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : "Live simulation failed");
+  process.exitCode = 1;
+});

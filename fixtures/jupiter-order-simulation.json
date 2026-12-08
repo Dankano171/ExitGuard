@@ -1,0 +1,18 @@
+{
+  "inputMint": "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
+  "outputMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "inAmount": "1000000",
+  "outAmount": "1500000",
+  "outUsdValue": 1.5,
+  "priceImpact": -0.2,
+  "slippageBps": 100,
+  "routePlan": [
+    {
+      "swapInfo": {
+        "label": "Raydium"
+      }
+    }
+  ],
+  "router": "metis",
+  "transaction": null
+}

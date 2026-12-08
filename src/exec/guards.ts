@@ -17,6 +17,7 @@ const executionConfigSchema = z.object({
   maxTradeUsd: z.number().finite().positive(),
   maxImpactPct: z.number().finite().nonnegative(),
   maxSlippageBps: z.number().finite().int().min(0).max(10_000),
+  maxComputeUnitPriceMicroLamports: z.number().safe().int().min(0),
   cooldownHours: z.number().finite().positive(),
   maxTradesPerDay: z.number().finite().safe().int().positive(),
   stopFile: z.string().min(1),
@@ -55,6 +56,9 @@ export function executionConfigFromEnv(
     maxTradeUsd: Number(env.MAX_TRADE_USD),
     maxImpactPct: Number(env.MAX_IMPACT_PCT),
     maxSlippageBps: Number(env.MAX_SLIPPAGE_BPS),
+    maxComputeUnitPriceMicroLamports: Number(
+      env.MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS ?? "0",
+    ),
     cooldownHours: Number(env.EXIT_COOLDOWN_HOURS),
     maxTradesPerDay: Number(env.MAX_TRADES_PER_DAY),
     stopFile: env.STOP_FILE?.trim() || "STOP",

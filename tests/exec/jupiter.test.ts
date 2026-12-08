@@ -1,22 +1,31 @@
-import { Connection } from "@solana/web3.js";
+import { readFileSync } from "node:fs";
+import {
+  ComputeBudgetInstruction,
+  ComputeBudgetProgram,
+  Connection,
+  TransactionMessage,
+} from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
-import { buildExitTx, finalizeExitTx, quoteExit, simulateTx, USDC_MINT } from "../../src/exec/jupiter.js";
+import {
+  appendMemoInstruction,
+  buildExitTx,
+  finalizeExitTx,
+  quoteExit,
+  simulateTx,
+} from "../../src/exec/jupiter.js";
 import { executionConfigFromEnv, type ExecutionConfig } from "../../src/exec/guards.js";
 
 const key = "do-not-log-jupiter-key";
 const mint = "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump";
 const config = { jupiterApiKey: key } satisfies Pick<ExecutionConfig, "jupiterApiKey">;
-
-const quoteBody = {
-  inputMint: mint,
-  outputMint: USDC_MINT,
-  inAmount: "1000000",
-  outAmount: "1500000",
-  outUsdValue: 1.5,
-  priceImpact: -0.2,
-  slippageBps: 100,
-  routePlan: [{ swapInfo: { label: "Raydium" } }],
-};
+const quoteBody = JSON.parse(readFileSync(
+  new URL("../../fixtures/jupiter-order-simulation.json", import.meta.url),
+  "utf8",
+)) as unknown;
+const buildBody = JSON.parse(readFileSync(
+  new URL("../../fixtures/jupiter-build-simulation.json", import.meta.url),
+  "utf8",
+)) as unknown;
 
 describe("Jupiter V2 exit requests", () => {
   it("quotes through the documented path and sends the key only in x-api-key", async () => {
@@ -34,9 +43,25 @@ describe("Jupiter V2 exit requests", () => {
     expect(new Headers(options?.headers).get("x-api-key")).toBe(key);
     expect(quote.tradeSizeUsd).toBe(1.5);
     expect(quote.impactPct).toBe(0.2);
+    expect(quote.router).toBe("metis");
     expect(quote.routeSummary).toEqual(["Raydium"]);
     expect(quote.evidence.every((item) => item.paramsWithoutKey !== undefined)).toBe(true);
     expect(JSON.stringify(quote)).not.toContain(key);
+  });
+
+  it("rejects order error codes and unexpected assembled transactions", async () => {
+    for (const body of [
+      { ...(quoteBody as object), errorCode: "NO_ROUTE" },
+      { ...(quoteBody as object), transaction: "unexpected" },
+    ]) {
+      await expect(quoteExit(
+        mint,
+        "1000000",
+        100,
+        config,
+        async () => Response.json(body),
+      )).rejects.toThrow(/errorCode|transaction/);
+    }
   });
 
   it("never exposes Jupiter's API key in request errors", async () => {
@@ -67,29 +92,7 @@ describe("Jupiter V2 exit requests", () => {
   });
 
   it("builds and size-checks a V0 transaction from the documented response fields", async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
-      inputMint: mint,
-      outputMint: USDC_MINT,
-      inAmount: "1000000",
-      outAmount: "1400000",
-      slippageBps: 100,
-      priceImpactPct: "-0.012",
-      routePlan: [{ swapInfo: { label: "Raydium" } }],
-      computeBudgetInstructions: [],
-      setupInstructions: [],
-      swapInstruction: {
-        programId: "11111111111111111111111111111111",
-        accounts: [],
-        data: "",
-      },
-      cleanupInstruction: null,
-      otherInstructions: [],
-      addressesByLookupTableAddress: null,
-      blockhashWithMetadata: {
-        blockhash: Array.from({ length: 32 }, () => 0),
-        lastValidBlockHeight: 100,
-      },
-    }));
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json(buildBody));
     const quote = await quoteExit(mint, "1000000", 100, config, async () =>
       Response.json(quoteBody)
     );
@@ -103,9 +106,72 @@ describe("Jupiter V2 exit requests", () => {
     expect(built.impactPct).toBe(1.2);
     expect(built.tradeSizeUsd).toBe(1.5);
     expect(built.slippageBps).toBe(100);
+    expect(built.outAmountRaw).toBe("1400000");
+    expect(built.priceImpactPct).toBe("-0.012");
+    expect(built.computeUnitPriceMicroLamports).toBe("0");
+    expect(new URL(fetchImpl.mock.calls[0]![0].toString()).searchParams.get("transactionVersion")).toBe("0");
     expect(built.transaction.serialize().byteLength).toBeLessThanOrEqual(1232);
     expect(built.evidence.some((item) => item.jsonPointer === "/priceImpactPct")).toBe(true);
-    expect(finalizeExitTx(built, 100_000).transaction).toBeDefined();
+    const finalized = finalizeExitTx(built, 100_000);
+    const finalizedInstructions = TransactionMessage.decompile(finalized.transaction.message, {
+      addressLookupTableAccounts: built.lookupTables,
+    }).instructions;
+    const unitLimitInstruction = finalizedInstructions.find((instruction) =>
+      instruction.programId.equals(ComputeBudgetProgram.programId) &&
+      ComputeBudgetInstruction.decodeInstructionType(instruction) === "SetComputeUnitLimit"
+    );
+    expect(unitLimitInstruction).toBeDefined();
+    expect(ComputeBudgetInstruction.decodeSetComputeUnitLimit(unitLimitInstruction!).units)
+      .toBe(120_000);
+    const cappedUnits = finalizeExitTx(built, 2_000_000);
+    const cappedInstructions = TransactionMessage.decompile(cappedUnits.transaction.message, {
+      addressLookupTableAccounts: built.lookupTables,
+    }).instructions;
+    const cappedLimit = cappedInstructions.find((instruction) =>
+      instruction.programId.equals(ComputeBudgetProgram.programId) &&
+      ComputeBudgetInstruction.decodeInstructionType(instruction) === "SetComputeUnitLimit"
+    );
+    expect(ComputeBudgetInstruction.decodeSetComputeUnitLimit(cappedLimit!).units)
+      .toBe(1_400_000);
+    expect(() => finalizeExitTx(built, Number.NaN)).toThrow(/invalid unitsConsumed/);
+
+    const capped = await buildExitTx(
+      quote,
+      "11111111111111111111111111111111",
+      { ...config, maxComputeUnitPriceMicroLamports: 1_000 },
+      async () => Response.json(buildBody),
+    );
+    expect(capped.computeUnitPriceMicroLamports).toBe("1000");
+
+    const invalidCapFetch = vi.fn<typeof fetch>();
+    await expect(buildExitTx(
+      quote,
+      "11111111111111111111111111111111",
+      { ...config, maxComputeUnitPriceMicroLamports: -1 },
+      invalidCapFetch,
+    )).rejects.toThrow(/Maximum compute unit price/);
+    expect(invalidCapFetch).not.toHaveBeenCalled();
+  });
+
+  it("appends a bounded Memo instruction to the unsigned built transaction", async () => {
+    const quote = await quoteExit(mint, "1000000", 100, config, async () =>
+      Response.json(quoteBody)
+    );
+    const built = await buildExitTx(
+      quote,
+      "11111111111111111111111111111111",
+      config,
+      async () => Response.json(buildBody),
+    );
+    const withMemo = appendMemoInstruction(built, "ExitGuard\nsha256=fixture");
+
+    expect(withMemo.instructions.at(-1)?.programId.toBase58())
+      .toBe("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+    expect(withMemo.transaction.signatures.every((signature) =>
+      signature.every((byte) => byte === 0)
+    )).toBe(true);
+    expect(() => appendMemoInstruction(built, "x".repeat(567)))
+      .toThrow(/566-byte/);
   });
 
   it("reports simulation success without sending", async () => {
@@ -125,6 +191,7 @@ describe("Jupiter V2 exit requests", () => {
         mint,
         amountRaw: "1000000",
         outAmountRaw: "1000000",
+        router: "metis",
         tradeSizeUsd: 1,
         impactPct: 0,
         slippageBps: 100,
@@ -135,33 +202,15 @@ describe("Jupiter V2 exit requests", () => {
       },
       "11111111111111111111111111111111",
       config,
-      async () => Response.json({
-        inputMint: mint,
-        outputMint: USDC_MINT,
-        inAmount: "1000000",
-        outAmount: "1000000",
-        slippageBps: 100,
-        priceImpactPct: "0",
-        routePlan: [],
-        computeBudgetInstructions: [],
-        setupInstructions: [],
-        swapInstruction: {
-          programId: "11111111111111111111111111111111",
-          accounts: [],
-          data: "",
-        },
-        cleanupInstruction: null,
-        otherInstructions: [],
-        addressesByLookupTableAddress: null,
-        blockhashWithMetadata: {
-          blockhash: Array.from({ length: 32 }, () => 0),
-          lastValidBlockHeight: 100,
-        },
-      }),
+      async () => Response.json(buildBody),
     );
     const result = await simulateTx(built.transaction, connection);
 
     expect(result.ok).toBe(true);
     expect(simulation).toHaveBeenCalledOnce();
+    expect(simulation).toHaveBeenCalledWith(built.transaction, {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+    });
   });
 });

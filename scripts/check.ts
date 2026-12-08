@@ -1,8 +1,7 @@
-import "dotenv/config";
-
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadDotEnvVariables } from "../src/config/env.js";
 import { CoinGeckoClient, configFromEnv, type CoinGeckoResult } from "../src/coingecko/client.js";
 import {
   normalizeHoldersChart,
@@ -20,6 +19,12 @@ import { SnapshotStore, validateSolanaAddress } from "../src/store/snapshot-stor
 const NETWORK = "solana";
 const HOLDER_LIMIT = "40";
 const POLICY_FILE = fileURLToPath(new URL("../config/policy.json", import.meta.url));
+const CHECK_ENV_NAMES = [
+  "COINGECKO_BASE_URL",
+  "COINGECKO_API_KEY",
+  "COINGECKO_KEY_HEADER",
+  "COINGECKO_MAX_REQUESTS",
+] as const;
 
 async function request(
   client: CoinGeckoClient,
@@ -167,7 +172,7 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main().catch((error: unknown) => {
+  loadDotEnvVariables(CHECK_ENV_NAMES).then(main).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : "CoinGecko check failed";
     console.error(message);
     process.exitCode = 1;
