@@ -15,7 +15,7 @@ Live demo: https://dankano171.github.io/ExitGuard/
 ![Replay chart](docs/1796765575429.jpg)
 
 
-![Dry-run executor](docs/img/dry-run-executor.png)
+![Dry-run executor](docs/1796765553202.jpg)
 
 ## Quick start
 
