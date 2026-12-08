@@ -1,0 +1,1 @@
+Jupiter request failed at /swap/v2/build: HTTP 400

@@ -84,6 +84,41 @@ describe("Jupiter V2 exit requests", () => {
     expect(JSON.stringify(error)).not.toContain(key);
   });
 
+  it("includes a truncated 400 response body for /order and /build with the key redacted", async () => {
+    const responseBody = `bad request ${key} ${"x".repeat(600)}`;
+    const expectedBody = responseBody.split(key).join("[REDACTED]").slice(0, 500);
+    const errorResponse = () => new Response(responseBody, { status: 400 });
+    const orderError = await quoteExit(
+      mint,
+      "1000000",
+      100,
+      config,
+      async () => errorResponse(),
+    ).catch((error: unknown) => error);
+
+    expect(orderError).toBeInstanceOf(Error);
+    expect((orderError as Error).message).toContain("HTTP 400");
+    expect((orderError as Error).message).toContain(expectedBody);
+    expect((orderError as Error).message).not.toContain(key);
+    expect((orderError as Error).message).not.toContain("x-api-key");
+
+    const quote = await quoteExit(mint, "1000000", 100, config, async () =>
+      Response.json(quoteBody)
+    );
+    const buildError = await buildExitTx(
+      quote,
+      "11111111111111111111111111111111",
+      config,
+      async () => errorResponse(),
+    ).catch((error: unknown) => error);
+
+    expect(buildError).toBeInstanceOf(Error);
+    expect((buildError as Error).message).toContain("HTTP 400");
+    expect((buildError as Error).message).toContain(expectedBody);
+    expect((buildError as Error).message).not.toContain(key);
+    expect((buildError as Error).message).not.toContain("x-api-key");
+  });
+
   it("rejects an invalid slippage limit before making a request", async () => {
     const fetchImpl = vi.fn<typeof fetch>();
     await expect(quoteExit(mint, "1000000", 10_001, config, fetchImpl))

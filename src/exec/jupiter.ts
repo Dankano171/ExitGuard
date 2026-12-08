@@ -515,6 +515,7 @@ async function getJupiterJson(
   apiKey: string,
   fetchImpl: typeof fetch,
 ): Promise<unknown> {
+  if (!apiKey) throw new Error("Missing executor configuration: JUPITER_API_KEY");
   const url = new URL(path, JUPITER_BASE_URL);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   let response: Response;
@@ -526,7 +527,18 @@ async function getJupiterJson(
   } catch {
     throw new Error(`Jupiter request failed at ${path}: network error`);
   }
-  if (!response.ok) throw new Error(`Jupiter request failed at ${path}: HTTP ${response.status}`);
+  if (!response.ok) {
+    let responseBody: string;
+    try {
+      responseBody = await response.text();
+    } catch {
+      responseBody = "[response body unavailable]";
+    }
+    const safeBody = responseBody.split(apiKey).join("[REDACTED]").slice(0, 500);
+    throw new Error(
+      `Jupiter request failed at ${path}: HTTP ${response.status}: ${safeBody}`,
+    );
+  }
   try {
     return await response.json() as unknown;
   } catch {
