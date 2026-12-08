@@ -145,7 +145,7 @@ ExitGuard was built beginning 5 Dec 2026. The major pieces are the CoinGecko cli
 
 - GitHub Actions uses a cache rather than durable database state; cache misses require bootstrap, and stale cache or cron delays can make coverage incomplete.
 - Concentration and liquidity require 24h comparable history by default. Holder history requires 72h.
-- CoinGecko response credit costs and account-specific rate-limit headers
+- CoinGecko response credit costs and account-specific rate-limit headers remain unverified.
 - WebSocket OnchainOHLCV remains partial/unverified and is unused in the risk engine.
 - Solana's `simulateTransaction` documentation could not be fetched during development due to documentation access limitations; live simulation behaviour is unverified.
 - Jupiter live-build, live-send, and account-plan behavior are not demonstrated.
