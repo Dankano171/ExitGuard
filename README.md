@@ -1,4 +1,5 @@
 # ExitGuard
+Post-entry structural slow-rug monitor for Solana: holder, concentration and liquidity history with a deterministic verdict.
 
 ExitGuard is an autonomous Solana position watcher for slow-rug structure: it watches holder counts, holder-concentration drift, and pinned-pool liquidity decay using CoinGecko onchain data, then evaluates those signals with a deterministic engine before any execution decision. The engine never uses price as a factor by itself and can issue only SAFE, WATCH, EXIT, or INSUFFICIENT_DATA. Every displayed numeric result carries an evidence trace containing an endpoint template, key-free parameters, fetch timestamp, parsed value, and derivation.
 
