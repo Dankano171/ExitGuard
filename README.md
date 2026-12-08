@@ -9,10 +9,10 @@ Live demo: https://dankano171.github.io/ExitGuard/
 ### Screenshots
 
 
-![Replay chart](docs/img/replay-chart.png)
-
-
 ![Live dashboard](docs/1796765596731.jpg)
+
+
+![Replay chart](docs/1796765575429.jpg)
 
 
 ![Dry-run executor](docs/img/dry-run-executor.png)
