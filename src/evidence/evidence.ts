@@ -44,12 +44,12 @@ export function renderEvidenceTrace(evidence: Evidence[]): string {
   const unique = new Map<string, Evidence>();
   for (const item of evidence) {
     const key = [
-      item.endpoint,
-      item.fetchedAt,
       item.jsonPointer,
-      JSON.stringify(item.paramsWithoutKey),
+      item.endpoint,
+      JSON.stringify(Object.entries(item.paramsWithoutKey).sort(([left], [right]) => left.localeCompare(right))),
+      JSON.stringify(item.rawValue),
     ].join("\n");
-    unique.set(key, item);
+    if (!unique.has(key)) unique.set(key, item);
   }
 
   return [...unique.values()]

@@ -310,7 +310,10 @@ describe("static web data export", () => {
         dataAsOf: string | null;
         dataAgeMinutes: number | null;
         factors: {
-          holderTrend: { status: string };
+          holderTrend: {
+            status: string;
+            evidence: Array<{ metric: string; endpoint: string; params: Record<string, string>; parsedValue: number | string | null; derivation: string }>;
+          };
           concentrationDrift: {
             status: string;
             evidence: Array<{
@@ -322,7 +325,10 @@ describe("static web data export", () => {
               derivation: string;
             }>;
           };
-          liquidityDecay: { status: string };
+          liquidityDecay: {
+            status: string;
+            evidence: Array<{ metric: string; endpoint: string; params: Record<string, string>; parsedValue: number | string | null; derivation: string }>;
+          };
         };
         factorSeriesStats: {
           holderTrend: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
@@ -418,6 +424,26 @@ describe("static web data export", () => {
         entry.derivation.length > 0
       )).toBe(true);
     }
+    const factorEvidence = Object.values(token.factors)
+      .flatMap((factor) => factor.evidence);
+    const evidenceKeys = factorEvidence.map((entry) => JSON.stringify([
+      entry.metric,
+      entry.endpoint,
+      Object.entries(entry.params).sort(([left], [right]) => left.localeCompare(right)),
+      entry.parsedValue,
+    ]));
+    expect(new Set(evidenceKeys).size).toBe(evidenceKeys.length);
+    const coverageEvidence = factorEvidence.filter((entry) =>
+      entry.metric.endsWith("history coverage (hours)")
+    );
+    expect(coverageEvidence.find((entry) => entry.metric.startsWith("holder"))?.endpoint)
+      .toContain("holders_chart");
+    expect(coverageEvidence.find((entry) => entry.metric.startsWith("concentration"))?.endpoint)
+      .toContain("top_holders");
+    expect(coverageEvidence.find((entry) => entry.metric.startsWith("liquidity"))?.endpoint)
+      .toContain("/pools/");
+    expect(coverageEvidence.filter((entry) => entry.metric.endsWith("history coverage (hours)"))
+      .every((entry) => /Sample count: \d+\./.test(entry.derivation))).toBe(true);
     for (const stats of Object.values(token.factorSeriesStats)) {
       expect(stats.sampleCount).toBeGreaterThanOrEqual(0);
       expect(stats.largestGapMinutes).toBeGreaterThanOrEqual(0);
@@ -504,6 +530,12 @@ describe("static web data export", () => {
     expect(html).toContain("Dry-run gate trace (LIVE SNAPSHOT) – tap to expand");
     expect(app).toContain("localStorage.getItem");
     expect(app).toContain("localStorage.setItem");
+    expect(app).toContain("function uniqueEvidence(items)");
+    expect(app).toContain("evidence: [...holder.evidence, ...(holderStats?.evidence ?? [])]");
+    expect(app).toContain("evidence: [...liquidity.evidence, ...(liquidityStats?.evidence ?? [])]");
+    expect(app).not.toContain("holderPoints.map((point) => point.evidence)");
+    expect(app).not.toContain("liquidityPoints.map((point) => point.evidence)");
+    expect(app).not.toContain("(token.series.top10Share ?? []).map((point) => point.evidence)");
     expect(app).toContain("cardSummary");
     expect(app).toContain("not comparable");
     expect(app).toContain("Verdict ${event?.verdict ?? \"UNAVAILABLE\"} (required: EXIT)");

@@ -9,7 +9,13 @@ function display(value: unknown, limit = 80): string {
 function evidenceRefs(items: Evidence[]): string {
   const unique = new Map<string, Evidence>();
   for (const item of items) {
-    unique.set(`${item.endpoint}|${item.fetchedAt}|${item.jsonPointer}`, item);
+    const key = JSON.stringify([
+      item.jsonPointer,
+      item.endpoint,
+      Object.entries(item.paramsWithoutKey).sort(([left], [right]) => left.localeCompare(right)),
+      item.rawValue,
+    ]);
+    if (!unique.has(key)) unique.set(key, item);
   }
   return [...unique.values()]
     .map((item) =>

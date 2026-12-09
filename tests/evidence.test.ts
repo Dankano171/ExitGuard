@@ -31,4 +31,20 @@ describe("evidence traces", () => {
     expect(trace).toContain("/data/attributes/holders");
     expect(trace).toContain("...");
   });
+
+  it("de-duplicates the same labelled value regardless of fetch time", () => {
+    const item = {
+      endpoint: "/onchain/networks/solana/tokens/mint/holders_chart",
+      paramsWithoutKey: { aggregate: "1" },
+      fetchedAt: "2026-12-05T23:00:00.000Z",
+      rawValue: 123,
+      jsonPointer: "/data/attributes/holders",
+    };
+    const trace = renderEvidenceTrace([
+      item,
+      { ...item, fetchedAt: "2026-12-06T00:00:00.000Z" },
+    ]);
+
+    expect(trace.match(/\/data\/attributes\/holders/g)).toHaveLength(1);
+  });
 });

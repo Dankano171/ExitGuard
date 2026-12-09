@@ -20,6 +20,7 @@ interface EvidenceMeasurement {
   metric: string;
   value: number | string | null;
   evidence: Evidence[];
+  sampleCount?: number | undefined;
 }
 
 interface SeriesPoint {
@@ -91,21 +92,71 @@ function evidenceReferences(
   const found = new Map<string, EvidenceReference>();
   for (const collection of collections) {
     for (const measured of collection) {
-      for (const item of measured.evidence) {
-        const { derivation: sourceDerivation, ...params } = item.paramsWithoutKey;
-        const reference = {
-          endpoint: endpointTemplate(item.endpoint, tokenAddress, poolAddresses),
-          params,
-          timestamp: item.fetchedAt,
-          metric: measured.metric,
-          parsedValue: measured.value,
-          derivation: sourceDerivation ?? derivationFor(measured.metric),
-        };
-        found.set(JSON.stringify(reference), reference);
-      }
+      const item = measured.evidence.reduce<Evidence | undefined>(
+        (latest, candidate) => !latest ||
+          Date.parse(candidate.fetchedAt) >= Date.parse(latest.fetchedAt)
+          ? candidate
+          : latest,
+        undefined,
+      );
+      if (!item) continue;
+      const { derivation: sourceDerivation, ...params } = item.paramsWithoutKey;
+      const reference: EvidenceReference = {
+        endpoint: endpointTemplate(item.endpoint, tokenAddress, poolAddresses),
+        params,
+        timestamp: item.fetchedAt,
+        metric: measured.metric,
+        parsedValue: measured.value,
+        derivation: [
+          sourceDerivation ?? derivationFor(measured.metric),
+          ...(measured.sampleCount === undefined
+            ? []
+            : [`Sample count: ${measured.sampleCount}.`]),
+        ].join(" "),
+      };
+      const key = JSON.stringify([
+        reference.metric,
+        reference.endpoint,
+        Object.entries(reference.params).sort(([left], [right]) => left.localeCompare(right)),
+        reference.parsedValue,
+      ]);
+      found.set(key, reference);
     }
   }
   return [...found.values()];
+}
+
+function latestEvidenceForEndpoint(evidence: Evidence[], endpointPart: string): Evidence[] {
+  const latest = evidence
+    .filter((item) => item.endpoint.includes(endpointPart))
+    .reduce<Evidence | undefined>(
+      (selected, candidate) => !selected ||
+        Date.parse(candidate.fetchedAt) >= Date.parse(selected.fetchedAt)
+        ? candidate
+        : selected,
+      undefined,
+    );
+  return latest ? [latest] : [];
+}
+
+function deduplicateFactorEvidence<T extends {
+  factors: Record<string, { evidence: EvidenceReference[] }>;
+}>(projection: T): T {
+  const seen = new Set<string>();
+  for (const factor of Object.values(projection.factors)) {
+    factor.evidence = factor.evidence.filter((reference) => {
+      const key = JSON.stringify([
+        reference.metric,
+        reference.endpoint,
+        Object.entries(reference.params).sort(([left], [right]) => left.localeCompare(right)),
+        reference.parsedValue,
+      ]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  return projection;
 }
 
 function endpointTemplate(endpoint: string, tokenAddress: string, poolAddresses: string[]): string {
@@ -267,12 +318,16 @@ function comparableTop10Series(
   };
 }
 
-function projectReport(report: RiskReport, poolAddresses: string[]) {
+function projectReport(
+  report: RiskReport,
+  poolAddresses: string[],
+  historySampleCounts?: { holder: number; concentration: number; liquidity: number },
+) {
   const holder = report.holderTrend;
   const concentration = report.concentrationDrift;
   const liquidity = report.liquidityDecay;
   const tokenAddress = report.tokenAddress;
-  return {
+  return deduplicateFactorEvidence({
     tokenAddress: report.tokenAddress,
     evaluatedAt: report.evaluatedAt,
     verdict: report.verdict,
@@ -321,12 +376,12 @@ function projectReport(report: RiskReport, poolAddresses: string[]) {
         breached: holder.breached,
         evidence: evidenceReferences(tokenAddress, poolAddresses,
           [
-            { metric: "24h holder change (%)", value: holder.change24hPct?.value ?? null, evidence: holder.change24hPct?.evidence ?? [] },
-            { metric: "72h holder change (%)", value: holder.change72hPct?.value ?? null, evidence: holder.change72hPct?.evidence ?? [] },
-            { metric: "holder slope per hour", value: holder.slopePerHour?.value ?? null, evidence: holder.slopePerHour?.evidence ?? [] },
+            { metric: "24h holder change (%)", value: holder.change24hPct?.value ?? null, evidence: holder.change24hPct?.evidence ?? [], sampleCount: historySampleCounts?.holder },
+            { metric: "72h holder change (%)", value: holder.change72hPct?.value ?? null, evidence: holder.change72hPct?.evidence ?? [], sampleCount: historySampleCounts?.holder },
+            { metric: "holder slope per hour", value: holder.slopePerHour?.value ?? null, evidence: holder.slopePerHour?.evidence ?? [], sampleCount: historySampleCounts?.holder },
             { metric: "24h decline threshold (%)", value: holder.threshold24hPct.value, evidence: holder.threshold24hPct.evidence },
             { metric: "72h decline threshold (%)", value: holder.threshold72hPct.value, evidence: holder.threshold72hPct.evidence },
-            { metric: "holder history coverage (hours)", value: report.coverage.factors.holderTrend.hours.value, evidence: report.coverage.factors.holderTrend.hours.evidence },
+            { metric: "holder history coverage (hours)", value: report.coverage.factors.holderTrend.hours.value, evidence: latestEvidenceForEndpoint(report.coverage.factors.holderTrend.hours.evidence, "holders_chart"), sampleCount: historySampleCounts?.holder },
           ],
         ),
       },
@@ -338,9 +393,9 @@ function projectReport(report: RiskReport, poolAddresses: string[]) {
         breached: concentration.breached,
         evidence: evidenceReferences(tokenAddress, poolAddresses,
           [
-            { metric: "top-10 concentration change (percentage points)", value: concentration.changeTop10PctPoints?.value ?? null, evidence: concentration.changeTop10PctPoints?.evidence ?? [] },
+            { metric: "top-10 concentration change (percentage points)", value: concentration.changeTop10PctPoints?.value ?? null, evidence: concentration.changeTop10PctPoints?.evidence ?? [], sampleCount: historySampleCounts?.concentration },
             { metric: "concentration threshold (percentage points)", value: concentration.thresholdPctPoints.value, evidence: concentration.thresholdPctPoints.evidence },
-            { metric: "concentration history coverage (hours)", value: report.coverage.factors.concentrationDrift.hours.value, evidence: report.coverage.factors.concentrationDrift.hours.evidence },
+            { metric: "concentration history coverage (hours)", value: report.coverage.factors.concentrationDrift.hours.value, evidence: latestEvidenceForEndpoint(report.coverage.factors.concentrationDrift.hours.evidence, "top_holders"), sampleCount: historySampleCounts?.concentration },
             { metric: "departed wallet count", value: report.cohortTurnover.departedWalletCount.value, evidence: report.cohortTurnover.departedWalletCount.evidence },
             { metric: "entrant wallet count", value: report.cohortTurnover.entrantWalletCount.value, evidence: report.cohortTurnover.entrantWalletCount.evidence },
             { metric: "departed supply share (%)", value: report.cohortTurnover.departedSupplySharePct.value, evidence: report.cohortTurnover.departedSupplySharePct.evidence },
@@ -368,14 +423,14 @@ function projectReport(report: RiskReport, poolAddresses: string[]) {
                 evidence: liquidity.poolAddress.evidence,
               }]
               : []),
-            { metric: "pool reserve change (%)", value: liquidity.changeReservePct?.value ?? null, evidence: liquidity.changeReservePct?.evidence ?? [] },
+            { metric: "pool reserve change (%)", value: liquidity.changeReservePct?.value ?? null, evidence: liquidity.changeReservePct?.evidence ?? [], sampleCount: historySampleCounts?.liquidity },
             { metric: "liquidity threshold (%)", value: liquidity.thresholdPct.value, evidence: liquidity.thresholdPct.evidence },
-            { metric: "liquidity history coverage (hours)", value: report.coverage.factors.liquidityDecay.hours.value, evidence: report.coverage.factors.liquidityDecay.hours.evidence },
+            { metric: "liquidity history coverage (hours)", value: report.coverage.factors.liquidityDecay.hours.value, evidence: latestEvidenceForEndpoint(report.coverage.factors.liquidityDecay.hours.evidence, "/pools/"), sampleCount: historySampleCounts?.liquidity },
           ],
         ),
       },
     },
-  };
+  });
 }
 
 export interface WebExportOptions {
@@ -880,7 +935,6 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       simulationRecords,
       exportedAt,
     ));
-    const projected = projectReport(report, poolAddresses);
     const dataAsOf = tokenLatest ?? null;
     const dataAgeMinutes = dataAsOf
       ? Math.max(0, Math.floor((Date.parse(exportedAt) - Date.parse(dataAsOf)) / 60_000))
@@ -888,6 +942,11 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     const holderSeriesResult = holderSeries(holderSnapshots, tokenAddress, poolAddresses);
     const liquiditySeriesResult = liquiditySeries(liquiditySnapshots, tokenAddress, poolAddresses);
     const concentrationSeriesResult = comparableTop10Series(concentrationSnapshots, tokenAddress, poolAddresses);
+    const projected = projectReport(report, poolAddresses, {
+      holder: holderSeriesResult.stats.sampleCount,
+      concentration: concentrationSeriesResult.stats.sampleCount,
+      liquidity: liquiditySeriesResult.stats.sampleCount,
+    });
     liveTokens.push({
       ...projected,
       dataAsOf,

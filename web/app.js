@@ -78,8 +78,25 @@
   const evidenceValue = (item) => item.parsedValue === null || item.parsedValue === undefined
     ? "N/A" : String(item.parsedValue);
 
+  function uniqueEvidence(items) {
+    const seen = new Set();
+    return (items ?? []).filter((item) => {
+      const params = Object.entries(item.params ?? {}).sort(([left], [right]) =>
+        left.localeCompare(right));
+      const key = JSON.stringify([
+        item.metric ?? "Derived value",
+        item.endpoint,
+        params,
+        item.parsedValue,
+      ]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   function evidenceButton(items, label = "Evidence") {
-    const index = evidenceSets.push(items ?? []) - 1;
+    const index = evidenceSets.push(uniqueEvidence(items)) - 1;
     return `<button class="evidence-button" type="button" data-evidence-index="${index}">${esc(label)}</button>`;
   }
 
@@ -395,7 +412,7 @@
             title: "Holders / 24h · 72h",
             value: `${signed(holder.change24hPct)} / ${signed(holder.change72hPct)}`,
             status: holder.status,
-            evidence: [...holder.evidence, ...holderPoints.map((point) => point.evidence)],
+            evidence: [...holder.evidence, ...(holderStats?.evidence ?? [])],
             chart: sparkline(holderPoints, holderThreshold, "Holder count, last 72 hours", holder.breached),
             caption: holderPoints.length ? `Holder count · ${sampleCaption(holderStats)} · dashed line is a 72h threshold guide from first sample` : "Holder history unavailable",
             subline: holder.status === "UNAVAILABLE" ? "not comparable" : `Risk thresholds ${signed(holder.thresholds.change24hPct)} / ${signed(holder.thresholds.change72hPct)}`,
@@ -406,7 +423,7 @@
             title: "Pinned-pool liquidity",
             value: liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct) : "not comparable",
             status: liquidity.status,
-            evidence: [...liquidity.evidence, ...liquidityPoints.map((point) => point.evidence)],
+            evidence: [...liquidity.evidence, ...(liquidityStats?.evidence ?? [])],
             chart: sparkline(liquidityPoints, liquidityThreshold, "Pinned pool reserve in USD", liquidity.breached),
             caption: liquidityPoints.length ? `USD reserve · ${sampleCaption(liquidityStats)} · dashed line is a decay guide from first sample` : "Pinned-pool history unavailable",
             subline: liquidity.status === "UNAVAILABLE" ? "not comparable" : `Risk threshold ${signed(liquidity.thresholdPct)}`,
@@ -417,7 +434,7 @@
             <div class="metric-heading"><h3>Top-holder concentration</h3><span class="${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? "breach-value " : ""}factor-value${token.factors.concentrationDrift.status === "UNAVAILABLE" ? " unavailable" : ""}">${token.factors.concentrationDrift.status === "AVAILABLE" ? signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp") : "not comparable"}${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? `<span class="breach-tag">BREACH · ${esc(concentrationSampleCount(token))} samples</span>` : ""}</span></div>
             ${donut(token)}
             <p class="series-caption">${token.series.top10Share?.length ? sampleCaption(concentrationStats) : "no comparable samples"}</p>
-            <div class="metric-tools">${evidenceButton([...token.factors.concentrationDrift.evidence, ...(token.series.top10Share ?? []).map((point) => point.evidence)], "Evidence trace")}</div>
+            <div class="metric-tools">${evidenceButton([...token.factors.concentrationDrift.evidence, ...(concentrationStats?.evidence ?? [])], "Evidence trace")}</div>
           </section>
         </div>
         <p class="card-summary">${esc(cardSummary(token))}</p>
