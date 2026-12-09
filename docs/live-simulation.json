@@ -1,0 +1,65 @@
+{
+  "mint": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
+  "timestamp": "2026-12-09T00:39:03.159Z",
+  "gateResults": [
+    {
+      "name": "risk verdict is EXIT",
+      "passed": false
+    },
+    {
+      "name": "live execution enabled",
+      "passed": false
+    },
+    {
+      "name": "wallet holds mint",
+      "passed": true
+    },
+    {
+      "name": "trade size within MAX_TRADE_USD",
+      "passed": false
+    },
+    {
+      "name": "price impact within MAX_IMPACT_PCT",
+      "passed": true
+    },
+    {
+      "name": "slippage within MAX_SLIPPAGE_BPS",
+      "passed": true
+    },
+    {
+      "name": "mint cooldown elapsed",
+      "passed": true
+    },
+    {
+      "name": "daily trade limit not reached",
+      "passed": true
+    },
+    {
+      "name": "STOP file absent",
+      "passed": true
+    },
+    {
+      "name": "compute unit price within configured maximum",
+      "passed": true
+    },
+    {
+      "name": "Solana RPC simulation succeeded with unitsConsumed",
+      "passed": false
+    }
+  ],
+  "unitsConsumed": 277678,
+  "serializedByteLength": 1072,
+  "outUsdValue": 42223.72817191992,
+  "priceImpactPct": "0.0078750348485870463882264712",
+  "logLines": [
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL invoke [1]"
+  ],
+  "takerAddress": {
+    "first4": "BS53",
+    "last4": "L3KK"
+  }
+}

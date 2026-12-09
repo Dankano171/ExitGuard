@@ -1,5 +1,5 @@
 import { access } from "node:fs/promises";
-import type { Connection } from "@solana/web3.js";
+import type { Connection, VersionedTransaction } from "@solana/web3.js";
 import { evidenceFor, type Evidence } from "../evidence/evidence.js";
 import type { RiskReport } from "../risk/engine.js";
 import { validateSolanaAddress } from "../store/snapshot-store.js";
@@ -13,7 +13,6 @@ import {
   finalizeExitTx,
   quoteExit,
   readMintBalanceRaw,
-  simulateTx,
   transactionSizeBytes,
   type BuiltExitTransaction,
   type ExitQuote,
@@ -28,8 +27,8 @@ export interface LiveSimulationResult {
   balanceRaw: string;
   quote?: ExitQuote;
   built?: BuiltExitTransaction;
-  simulation?: TransactionSimulation;
-  memoSimulation?: TransactionSimulation;
+  simulation?: TransactionSimulationWithLogs;
+  memoSimulation?: TransactionSimulationWithLogs;
   memoSeparate: boolean;
   transactionSizeBytes?: number;
   memoTransactionSizeBytes?: number;
@@ -40,15 +39,84 @@ export interface LiveSimulationDependencies {
   readBalance: typeof readMintBalanceRaw;
   quote: typeof quoteExit;
   build: typeof buildExitTx;
-  simulate: typeof simulateTx;
+  simulate: (
+    transaction: VersionedTransaction,
+    connection: Connection,
+  ) => Promise<TransactionSimulationWithLogs>;
 }
+
+type TransactionSimulationWithLogs = TransactionSimulation & { logs?: string[] };
 
 const defaultDependencies: LiveSimulationDependencies = {
   readBalance: readMintBalanceRaw,
   quote: quoteExit,
   build: buildExitTx,
-  simulate: simulateTx,
+  simulate: simulateTxWithLogs,
 };
+
+export interface LiveSimulationRecord {
+  mint: string;
+  timestamp: string;
+  gateResults: Array<{ name: string; passed: boolean }>;
+  unitsConsumed: number | null;
+  serializedByteLength: number | null;
+  outUsdValue: number | null;
+  priceImpactPct: string | null;
+  logLines: string[];
+  takerAddress: { first4: string; last4: string };
+}
+
+export function createLiveSimulationRecord(
+  mint: string,
+  timestamp: string,
+  takerAddress: string,
+  result: LiveSimulationResult,
+): LiveSimulationRecord {
+  const outUsdValue = result.quote?.evidence.find((item) =>
+    item.jsonPointer === "/outUsdValue"
+  )?.rawValue;
+  return {
+    mint,
+    timestamp,
+    gateResults: result.checks.map(({ name, passed }) => ({ name, passed })),
+    unitsConsumed: result.simulation?.unitsConsumed ?? null,
+    serializedByteLength: result.transactionSizeBytes ?? null,
+    outUsdValue: typeof outUsdValue === "number" ? outUsdValue : null,
+    priceImpactPct: result.built?.priceImpactPct ?? null,
+    logLines: (result.simulation?.logs ?? []).slice(0, 5).map((line) =>
+      line.replaceAll(takerAddress, "[redacted]")
+    ),
+    takerAddress: {
+      first4: takerAddress.slice(0, 4),
+      last4: takerAddress.slice(-4),
+    },
+  };
+}
+
+async function simulateTxWithLogs(
+  transaction: VersionedTransaction,
+  connection: Connection,
+): Promise<TransactionSimulationWithLogs> {
+  try {
+    const result = await connection.simulateTransaction(transaction, {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+    });
+    return {
+      ok: result.value.err === null,
+      error: result.value.err,
+      unitsConsumed: result.value.unitsConsumed ?? null,
+      logs: result.value.logs ?? [],
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "RPC simulation request failed",
+      unitsConsumed: null,
+      logs: [],
+    };
+  }
+}
 
 export async function simulateLiveExit(
   options: {

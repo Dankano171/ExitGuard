@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { Connection } from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
 import { quoteExit, buildExitTx } from "../../src/exec/jupiter.js";
-import { simulateLiveExit } from "../../src/exec/simulate-live.js";
+import {
+  createLiveSimulationRecord,
+  simulateLiveExit,
+} from "../../src/exec/simulate-live.js";
 import { parseRiskPolicy } from "../../src/risk/policy.js";
 import { replayScenario, scenarioSchema } from "../../src/replay/replay.js";
 
@@ -62,11 +65,30 @@ describe("simulate-live", () => {
     const simulate = vi.spyOn(connection, "simulateTransaction")
       .mockResolvedValueOnce({
         context: { slot: 1 },
-        value: { err: null, logs: [], accounts: null, unitsConsumed: 100_000, returnData: null },
+        value: {
+          err: null,
+          logs: ["first", "second", `taker ${config.walletPubkey}`, "fourth", "fifth", "sixth"],
+          accounts: null,
+          unitsConsumed: 100_000,
+          returnData: null,
+        },
       })
       .mockResolvedValueOnce({
         context: { slot: 2 },
-        value: { err: null, logs: [], accounts: null, unitsConsumed: 110_000, returnData: null },
+        value: {
+          err: null,
+          logs: [
+            "one",
+            "two",
+            `taker ${config.walletPubkey}`,
+            "four",
+            "five",
+            "six",
+          ],
+          accounts: null,
+          unitsConsumed: 110_000,
+          returnData: null,
+        },
       });
     const fetchImpl = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(quoteFixture))
@@ -123,6 +145,25 @@ describe("simulate-live", () => {
       item.endpoint === "solana-rpc:simulateTransaction" &&
       item.rawValue === 110_000
     )).toBe(true);
+
+    const record = createLiveSimulationRecord(
+      mint,
+      "2026-12-08T12:00:00.000Z",
+      config.walletPubkey,
+      result,
+    );
+    expect(record).toMatchObject({
+      mint,
+      timestamp: "2026-12-08T12:00:00.000Z",
+      unitsConsumed: 110_000,
+      serializedByteLength: result.transactionSizeBytes,
+      outUsdValue: 1.5,
+      priceImpactPct: "-0.012",
+      logLines: ["one", "two", "taker [redacted]", "four", "five"],
+      takerAddress: { first4: "1111", last4: "1111" },
+    });
+    expect(record.gateResults.length).toBe(result.checks.length);
+    expect(JSON.stringify(record)).not.toContain(config.walletPubkey);
   });
 
   it("stops before Jupiter or RPC simulation when the wallet has no balance", async () => {

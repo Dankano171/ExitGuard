@@ -1,9 +1,13 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { Connection } from "@solana/web3.js";
 import { loadDotEnvVariables } from "../src/config/env.js";
 import { renderEvidenceTrace } from "../src/evidence/evidence.js";
 import { sanitizeDebugStack } from "../src/exec/debug.js";
 import { executionConfigFromEnv } from "../src/exec/guards.js";
-import { simulateLiveExit } from "../src/exec/simulate-live.js";
+import {
+  createLiveSimulationRecord,
+  simulateLiveExit,
+} from "../src/exec/simulate-live.js";
 import { renderCompactReport } from "../src/risk/format.js";
 import { checkToken } from "./check.js";
 
@@ -37,12 +41,26 @@ async function main(): Promise<void> {
   const config = executionConfigFromEnv();
   const checked = await checkToken(mint);
   const connection = new Connection(config.rpcUrl, "confirmed");
+  const simulationTime = new Date();
   const result = await simulateLiveExit({
     mint,
     report: checked.report,
     config,
     connection,
+    now: simulationTime,
   });
+  const record = createLiveSimulationRecord(
+    mint,
+    simulationTime.toISOString(),
+    config.walletPubkey,
+    result,
+  );
+  await mkdir("docs", { recursive: true });
+  await writeFile(
+    "docs/live-simulation.json",
+    `${JSON.stringify(record, null, 2)}\n`,
+    "utf8",
+  );
 
   console.log(renderCompactReport(checked.report));
   console.log("SIMULATION ONLY: this command never loads a wallet secret, signs, or sends.");
