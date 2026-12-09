@@ -48,6 +48,10 @@ For live market data, set these variables in `.env`:
 | `COINGECKO_BASE_URL` | `check`, `watch`, `poll:once`, and candidate discovery |
 | `COINGECKO_API_KEY` | Live CoinGecko requests |
 | `COINGECKO_KEY_HEADER` | Header name used for CoinGecko authentication |
+| `JUPITER_API_KEY` | Optional CI public-holder simulation step |
+| `SOLANA_RPC_URL` | Optional CI public-holder simulation step |
+
+The poll workflow gives CoinGecko credentials only to polling. Its separate `simulate:watchlist` step receives only `JUPITER_API_KEY`, `SOLANA_RPC_URL`, and `EXECUTE_LIVE=false`; it never receives `AGENT_WALLET_SECRET` or an agent wallet public key. This optional step is non-blocking and uses stored top-holder snapshots without extra CoinGecko requests.
 
 Run a live check with a Solana mint:
 
@@ -84,6 +88,8 @@ ExitGuard reads real CoinGecko onchain responses from fixtures and live requests
 
 The normal live check makes five HTTP requests. `npm run poll:once` makes holders-chart, top-holders, and pinned-pool-detail requests for each mint, plus first-sight pool discovery if no pool address is stored. The primary poll trigger is an external cron dispatching the workflow every 30 minutes at :07 and :37; GitHub's hourly schedule at :17 is a fallback. Manual dispatch is also supported, and GitHub scheduled events are best-effort and may be delayed or skipped. The workflow exports and deploys in the same run, caps polling at 100 requests per run and 20,000 requests globally, and records the last poll outcome in the dashboard. CoinGecko REST credit costs were not verified, so request counts are a conservative operational budget rather than confirmed account credit debits. Candidate discovery is capped below 15 requests.
 
+Before export, the workflow attempts public-holder transaction simulations using up to eight wallets from each mint's latest stored top-holder snapshot. The step caps itself at 40 Jupiter and 40 RPC calls per run, caches sanitized per-mint results in `.exitguard/simulations/`, and reuses a result for two hours while its risk verdict remains unchanged. It is explicitly dry-run, has no agent wallet credentials, and is configured to continue on failure or timeout so it cannot block export or deployment.
+
 The WebSocket OnchainOHLCV script and stream fields are honest partial/unverified status: live attempts received updates but did not complete three-update verification, and the polling/data engine does not use WebSocket data.
 
 ## How Solana is used
@@ -91,6 +97,7 @@ The WebSocket OnchainOHLCV script and stream fields are honest partial/unverifie
 - CoinGecko onchain endpoints supply Solana mint, holder, pool, concentration, and liquidity data. The onchain poller stores snapshots under `.exitguard/`.
 - Jupiter Swap V2 `/order` supplies a quote. Jupiter `/build` supplies the raw transaction instructions. `JUPITER_API_KEY` is sent only as `x-api-key`.
 - `npm run simulate-live -- <mint>` runs live position checks, risk evaluation, Jupiter quote/build requests, and unsigned Solana RPC `simulateTransaction`. It requests `replaceRecentBlockhash: true` and `sigVerify: false`, prefers the compact evidence-hash Memo in the swap transaction, and falls back to simulating a memo-only transaction if needed after one smaller-route retry. It applies a compute-unit limit of 1.2x simulated usage capped at 1,400,000 units. The default `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS=0` clamps the priority fee to zero.
+- `npm run simulate:watchlist` runs an unsigned public-holder simulation for each watched mint using stored top-holder addresses, with per-run request caps and sanitized two-hour result caching. It neither reads nor requires an agent wallet and never sends transactions.
 - `simulate-live` is strictly simulation-only and never loads a wallet secret, signs, or sends, regardless of `EXECUTE_LIVE`. The separate `npm run guard -- <mint>` command is the gated live-send path.
 - A confirmed swap is followed by a separate SPL Memo-only transaction containing `version|mint-prefix|verdict|full-evidence-SHA-256`. The full evidence JSON stays in the off-chain report; the generated memo is at most 160 UTF-8 bytes, within the 566-byte program cap.
 - Live execution expects a dedicated `AGENT_WALLET_PUBKEY` and loads `AGENT_WALLET_SECRET` only in the live-send path.
@@ -126,8 +133,9 @@ The deterministic factors and thresholds are configured in `config/policy.json`:
 | Holder decline 72h | `-20%` | 72h holder history |
 | Top-10 concentration drift | `+5` percentage points | 24h, at least 2 comparable snapshots |
 | Pinned-pool reserve decay | `-20%` | 24h, at least 2 pinned-pool snapshots |
+| Top-10 cohort turnover during liquidity decay | At least `5` departed wallets and `2.0` pp net share leaving | Comparable top-10 snapshots; only when pinned-pool reserve decay is breached |
 
-When pinned-pool reserve decay is already breached, at least 5 departed wallets between comparable top-10 cohorts make concentration AVAILABLE and BREACHED with reason `cohort turnover during liquidity decay`. The threshold defaults to 5 and is configurable or can be disabled in `config/policy.json`. The report also evidences departed-wallet count and the supply shares held by new entrants and departed wallets; this rule does not alter the exact-cohort comparison used for concentration drift.
+When pinned-pool reserve decay is breached, the enabled turnover rule promotes concentration to AVAILABLE and BREACHED with reason `cohort turnover during liquidity decay` only when both configured thresholds are met. It fails closed if any count or share is missing or non-finite. Both thresholds (`turnoverMinWallets`, default `5`, and `turnoverMinNetSharePp`, default `2.0`) and the `enabled` flag are configured in `config/policy.json`. Every evaluation evidences departed and entrant wallet counts, both supply shares, net share leaving the top 10, the compared snapshot timestamps, and both thresholds. This rule does not alter the exact-cohort comparison used for concentration drift.
 
 Weights are 40/30/30 for holder/concentration/liquidity. A factor with insufficient or non-comparable history is UNAVAILABLE and cannot force INSUFFICIENT_DATA by itself. At least two factors must be available. Two or more available breaches produce EXIT, exactly one produces WATCH, and no breaches produce SAFE. Fewer than two available factors produce INSUFFICIENT_DATA. Price alone never contributes.
 

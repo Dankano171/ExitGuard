@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { replayScenario, scenarioSchema } from "../replay/replay.js";
@@ -92,13 +92,14 @@ function evidenceReferences(
   for (const collection of collections) {
     for (const measured of collection) {
       for (const item of measured.evidence) {
+        const { derivation: sourceDerivation, ...params } = item.paramsWithoutKey;
         const reference = {
           endpoint: endpointTemplate(item.endpoint, tokenAddress, poolAddresses),
-          params: item.paramsWithoutKey,
+          params,
           timestamp: item.fetchedAt,
           metric: measured.metric,
           parsedValue: measured.value,
-          derivation: derivationFor(measured.metric),
+          derivation: sourceDerivation ?? derivationFor(measured.metric),
         };
         found.set(JSON.stringify(reference), reference);
       }
@@ -340,6 +341,15 @@ function projectReport(report: RiskReport, poolAddresses: string[]) {
             { metric: "top-10 concentration change (percentage points)", value: concentration.changeTop10PctPoints?.value ?? null, evidence: concentration.changeTop10PctPoints?.evidence ?? [] },
             { metric: "concentration threshold (percentage points)", value: concentration.thresholdPctPoints.value, evidence: concentration.thresholdPctPoints.evidence },
             { metric: "concentration history coverage (hours)", value: report.coverage.factors.concentrationDrift.hours.value, evidence: report.coverage.factors.concentrationDrift.hours.evidence },
+            { metric: "departed wallet count", value: report.cohortTurnover.departedWalletCount.value, evidence: report.cohortTurnover.departedWalletCount.evidence },
+            { metric: "entrant wallet count", value: report.cohortTurnover.entrantWalletCount.value, evidence: report.cohortTurnover.entrantWalletCount.evidence },
+            { metric: "departed supply share (%)", value: report.cohortTurnover.departedSupplySharePct.value, evidence: report.cohortTurnover.departedSupplySharePct.evidence },
+            { metric: "entrant supply share (%)", value: report.cohortTurnover.newEntrantSupplySharePct.value, evidence: report.cohortTurnover.newEntrantSupplySharePct.evidence },
+            { metric: "net share leaving top 10 (percentage points)", value: report.cohortTurnover.netShareLeavingTop10PctPoints.value, evidence: report.cohortTurnover.netShareLeavingTop10PctPoints.evidence },
+            { metric: "cohort comparison start timestamp", value: report.cohortTurnover.comparisonStartTimestamp.value, evidence: report.cohortTurnover.comparisonStartTimestamp.evidence },
+            { metric: "cohort comparison end timestamp", value: report.cohortTurnover.comparisonEndTimestamp.value, evidence: report.cohortTurnover.comparisonEndTimestamp.evidence },
+            { metric: "turnover minimum wallets threshold", value: report.cohortTurnover.turnoverMinWallets.value, evidence: report.cohortTurnover.turnoverMinWallets.evidence },
+            { metric: "turnover minimum net share threshold (percentage points)", value: report.cohortTurnover.turnoverMinNetSharePp.value, evidence: report.cohortTurnover.turnoverMinNetSharePp.evidence },
           ],
         ),
       },
@@ -378,6 +388,7 @@ export interface WebExportOptions {
   pollerStatePath?: string;
   pollResultsPath?: string;
   simulationPath?: string;
+  simulationsDirectoryPath?: string;
   policy: RiskPolicy;
   evaluatedAt?: string;
 }
@@ -385,9 +396,21 @@ export interface WebExportOptions {
 interface ExecutorSimulationPreview {
   timestamp: string;
   ageMinutes: number;
-  simulationVerdict: "PASS" | "FAIL";
+  simulationVerdict: string;
   liveSendStatus: "ENABLED" | "LOCKED" | "BLOCKED";
   riskVerdictInformational: string;
+  verdict: "PASS" | "FAIL";
+  attemptsMade?: number;
+  reason?: string | null;
+  gateResults?: Array<{ name: string; passed: boolean }>;
+  clampedAmountRaw?: string | null;
+  clampedUsdValue?: number | null;
+  unitsConsumed?: number | null;
+  serializedByteLength?: number | null;
+  outUsdValue?: number | null;
+  priceImpactPct?: string | null;
+  logLines?: string[];
+  takerAddress?: { first4: string; last4: string };
 }
 
 interface ExecutorPreview {
@@ -396,61 +419,220 @@ interface ExecutorPreview {
   simulation: ExecutorSimulationPreview | null;
 }
 
+interface ExecutorSimulationRecord {
+  mint: string;
+  timestamp: string;
+  simulationVerdict: "PASS" | "FAIL";
+  liveSendStatus: "ENABLED" | "LOCKED" | "BLOCKED";
+  riskVerdictInformational: string;
+  attemptsMade?: number;
+  reason?: string | null;
+  gateResults?: Array<{ name: string; passed: boolean }>;
+  clampedAmountRaw?: string | null;
+  clampedUsdValue?: number | null;
+  unitsConsumed?: number | null;
+  serializedByteLength?: number | null;
+  outUsdValue?: number | null;
+  priceImpactPct?: string | null;
+  logLines?: string[];
+  takerAddress?: { first4: string; last4: string };
+}
+
+function sanitizeSimulationText(value: string): string {
+  return value
+    .replace(/https?:\/\/\S+/gi, "[redacted URL]")
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, "[redacted]")
+    .replace(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g, "[redacted]");
+}
+
 async function readExecutorSimulation(
   path: string,
-): Promise<{ mint: string; timestamp: string; simulationVerdict: "PASS" | "FAIL"; liveSendStatus: "ENABLED" | "LOCKED" | "BLOCKED"; riskVerdictInformational: string } | null> {
+): Promise<ExecutorSimulationRecord[]> {
   let contents: string;
   try {
     contents = await readFile(path, "utf8");
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
-      return null;
+      return [];
     }
     throw error;
   }
   const parsed: unknown = JSON.parse(contents);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  const values = Array.isArray(parsed) ? parsed : [parsed];
+  return values.map((value) => parseExecutorSimulation(value));
+}
+
+function parseExecutorSimulation(value: unknown): ExecutorSimulationRecord {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Live simulation summary has an invalid shape");
   }
-  const value = parsed as Record<string, unknown>;
+  const record = value as Record<string, unknown>;
   if (
-    typeof value.mint !== "string" ||
-    typeof value.timestamp !== "string" ||
-    !Number.isFinite(Date.parse(value.timestamp)) ||
-    (value.simulationVerdict !== "PASS" && value.simulationVerdict !== "FAIL") ||
-    (value.liveSendStatus !== "ENABLED" &&
-      value.liveSendStatus !== "LOCKED" &&
-      value.liveSendStatus !== "BLOCKED") ||
-    typeof value.riskVerdictInformational !== "string"
+    typeof record.mint !== "string" ||
+    typeof record.timestamp !== "string" ||
+    !Number.isFinite(Date.parse(record.timestamp)) ||
+    (record.simulationVerdict !== "PASS" && record.simulationVerdict !== "FAIL") ||
+    (record.liveSendStatus !== "ENABLED" &&
+      record.liveSendStatus !== "LOCKED" &&
+      record.liveSendStatus !== "BLOCKED") ||
+    typeof record.riskVerdictInformational !== "string"
   ) {
     throw new Error("Live simulation summary is missing required preview fields");
   }
-  return {
-    mint: value.mint,
-    timestamp: value.timestamp,
-    simulationVerdict: value.simulationVerdict,
-    liveSendStatus: value.liveSendStatus,
-    riskVerdictInformational: value.riskVerdictInformational,
+  const finiteNumberOrNull = (field: string): number | null | undefined => {
+    const item = record[field];
+    if (item === undefined) return undefined;
+    if (item === null) return null;
+    if (typeof item !== "number" || !Number.isFinite(item)) {
+      throw new Error(`Live simulation summary has invalid ${field}`);
+    }
+    return item;
   };
+  if (
+    record.attemptsMade !== undefined &&
+    (!Number.isInteger(record.attemptsMade) || (record.attemptsMade as number) < 0)
+  ) throw new Error("Live simulation summary has invalid attemptsMade");
+  if (
+    record.reason !== undefined &&
+    record.reason !== null &&
+    typeof record.reason !== "string"
+  ) throw new Error("Live simulation summary has invalid reason");
+  if (
+    record.clampedAmountRaw !== undefined &&
+    record.clampedAmountRaw !== null &&
+    typeof record.clampedAmountRaw !== "string"
+  ) throw new Error("Live simulation summary has invalid clampedAmountRaw");
+  if (
+    record.priceImpactPct !== undefined &&
+    record.priceImpactPct !== null &&
+    typeof record.priceImpactPct !== "string"
+  ) throw new Error("Live simulation summary has invalid priceImpactPct");
+  const gateResults = record.gateResults === undefined
+    ? undefined
+    : Array.isArray(record.gateResults) && record.gateResults.every((gate) =>
+      typeof gate === "object" && gate !== null &&
+      typeof (gate as Record<string, unknown>).name === "string" &&
+      typeof (gate as Record<string, unknown>).passed === "boolean"
+    )
+      ? record.gateResults as Array<{ name: string; passed: boolean }>
+      : undefined;
+  if (record.gateResults !== undefined && gateResults === undefined) {
+    throw new Error("Live simulation summary has invalid gateResults");
+  }
+  const takerAddress = record.takerAddress === undefined
+    ? undefined
+    : typeof record.takerAddress === "object" && record.takerAddress !== null &&
+        typeof (record.takerAddress as Record<string, unknown>).first4 === "string" &&
+        typeof (record.takerAddress as Record<string, unknown>).last4 === "string"
+      ? record.takerAddress as { first4: string; last4: string }
+      : undefined;
+  if (record.takerAddress !== undefined && takerAddress === undefined) {
+    throw new Error("Live simulation summary has invalid takerAddress");
+  }
+  const logLines = record.logLines === undefined
+    ? undefined
+    : Array.isArray(record.logLines) && record.logLines.every((line) => typeof line === "string")
+      ? (record.logLines as string[]).map(sanitizeSimulationText)
+      : undefined;
+  if (record.logLines !== undefined && logLines === undefined) {
+    throw new Error("Live simulation summary has invalid logLines");
+  }
+  const result: ExecutorSimulationRecord = {
+    mint: record.mint as string,
+    timestamp: record.timestamp as string,
+    simulationVerdict: record.simulationVerdict as "PASS" | "FAIL",
+    liveSendStatus: record.liveSendStatus as "ENABLED" | "LOCKED" | "BLOCKED",
+    riskVerdictInformational: record.riskVerdictInformational as string,
+  };
+  if (record.attemptsMade !== undefined) result.attemptsMade = record.attemptsMade as number;
+  if (record.reason !== undefined) result.reason = record.reason as string | null;
+  if (gateResults !== undefined) result.gateResults = gateResults;
+  if (record.clampedAmountRaw !== undefined) {
+    result.clampedAmountRaw = record.clampedAmountRaw as string | null;
+  }
+  const clampedUsdValue = finiteNumberOrNull("clampedUsdValue");
+  if (clampedUsdValue !== undefined) result.clampedUsdValue = clampedUsdValue;
+  const unitsConsumed = finiteNumberOrNull("unitsConsumed");
+  if (unitsConsumed !== undefined) result.unitsConsumed = unitsConsumed;
+  const serializedByteLength = finiteNumberOrNull("serializedByteLength");
+  if (serializedByteLength !== undefined) result.serializedByteLength = serializedByteLength;
+  const outUsdValue = finiteNumberOrNull("outUsdValue");
+  if (outUsdValue !== undefined) result.outUsdValue = outUsdValue;
+  if (record.priceImpactPct !== undefined) {
+    result.priceImpactPct = record.priceImpactPct as string | null;
+  }
+  if (logLines !== undefined) result.logLines = logLines;
+  if (takerAddress !== undefined) {
+    result.takerAddress = {
+      first4: takerAddress.first4.slice(0, 4),
+      last4: takerAddress.last4.slice(-4),
+    };
+  }
+  if (record.reason !== undefined) {
+    result.reason = record.reason === null ? null : sanitizeSimulationText(record.reason);
+  }
+  if (gateResults !== undefined) {
+    result.gateResults = gateResults.map((gate) => ({
+      name: sanitizeSimulationText(gate.name),
+      passed: gate.passed,
+    }));
+  }
+  return result;
+}
+
+async function readCachedExecutorSimulations(
+  directory: string,
+): Promise<ExecutorSimulationRecord[]> {
+  let names: string[];
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return [];
+    }
+    throw error;
+  }
+  const records = await Promise.all(names
+    .filter((name) => name.endsWith(".json"))
+    .map(async (name) => {
+      const contents = await readFile(resolve(directory, name), "utf8");
+      return parseExecutorSimulation(JSON.parse(contents) as unknown);
+    }));
+  return records;
 }
 
 function projectExecutorPreview(
   tokenAddress: string,
   evaluatedAt: string,
   verdict: string,
-  simulation: Awaited<ReturnType<typeof readExecutorSimulation>>,
+  simulations: ExecutorSimulationRecord[],
   exportedAt: string,
 ): ExecutorPreview {
-  const matchingSimulation = simulation?.mint === tokenAddress
+  const simulation = simulations.find((item) => item.mint === tokenAddress);
+  const matchingSimulation = simulation
     ? {
       timestamp: simulation.timestamp,
       ageMinutes: Math.max(
         0,
         Math.floor((Date.parse(exportedAt) - Date.parse(simulation.timestamp)) / 60_000),
       ),
-      simulationVerdict: simulation.simulationVerdict,
+      simulationVerdict: simulation.simulationVerdict === "FAIL"
+        ? `Simulation failed: ${simulation.reason ?? "No simulatable holder found"}`
+        : "PASS",
       liveSendStatus: simulation.liveSendStatus,
       riskVerdictInformational: simulation.riskVerdictInformational,
+      verdict: simulation.simulationVerdict,
+      ...(simulation.attemptsMade === undefined ? {} : { attemptsMade: simulation.attemptsMade }),
+      ...(simulation.reason === undefined ? {} : { reason: simulation.reason }),
+      ...(simulation.gateResults === undefined ? {} : { gateResults: simulation.gateResults }),
+      ...(simulation.clampedAmountRaw === undefined ? {} : { clampedAmountRaw: simulation.clampedAmountRaw }),
+      ...(simulation.clampedUsdValue === undefined ? {} : { clampedUsdValue: simulation.clampedUsdValue }),
+      ...(simulation.unitsConsumed === undefined ? {} : { unitsConsumed: simulation.unitsConsumed }),
+      ...(simulation.serializedByteLength === undefined ? {} : { serializedByteLength: simulation.serializedByteLength }),
+      ...(simulation.outUsdValue === undefined ? {} : { outUsdValue: simulation.outUsdValue }),
+      ...(simulation.priceImpactPct === undefined ? {} : { priceImpactPct: simulation.priceImpactPct }),
+      ...(simulation.logLines === undefined ? {} : { logLines: simulation.logLines }),
+      ...(simulation.takerAddress === undefined ? {} : { takerAddress: simulation.takerAddress }),
     }
     : null;
   return {
@@ -633,9 +815,20 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   const snapshotStore = new SnapshotStore(options.snapshotRoot);
   const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
   const exportedAt = new Date().toISOString();
-  const simulation = await readExecutorSimulation(
+  const simulations = await readExecutorSimulation(
     options.simulationPath ?? resolve(process.cwd(), "docs", "live-simulation.json"),
   );
+  const cachedSimulations = await readCachedExecutorSimulations(
+    options.simulationsDirectoryPath ?? resolve(process.cwd(), ".exitguard", "simulations"),
+  );
+  const simulationsByMint = new Map<string, ExecutorSimulationRecord>();
+  for (const simulation of simulations) {
+    simulationsByMint.set(simulation.mint, simulation);
+  }
+  for (const simulation of cachedSimulations) {
+    simulationsByMint.set(simulation.mint, simulation);
+  }
+  const simulationRecords = [...simulationsByMint.values()];
   const cumulativeRequests = await readCumulativeRequestCount(
     options.pollerStatePath ?? resolve(process.cwd(), ".exitguard", "poller-state.json"),
   );
@@ -682,7 +875,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       tokenAddress,
       report.evaluatedAt,
       report.verdict,
-      simulation,
+      simulationRecords,
       exportedAt,
     ));
     const projected = projectReport(report, poolAddresses);

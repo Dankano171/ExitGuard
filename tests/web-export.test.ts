@@ -46,17 +46,41 @@ describe("static web data export", () => {
     const scenarioDirectory = join(process.cwd(), "scenarios");
     const snapshotRoot = join(directory, "snapshots");
     const outputDirectory = join(directory, "web", "data");
+    const simulationsDirectory = join(directory, "simulations");
     const snapshotHtmlPath = join(directory, "index.html");
+    const takerWallet = "CLNEVwuSAiGsvPtE74yLhda4beNfd8qfZXVKkUcAJZDL";
+    const apiKeyPattern = "jup_test_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     await mkdir(outputDirectory, { recursive: true });
+    await mkdir(simulationsDirectory, { recursive: true });
     const watchlistPath = join(directory, "watchlist.txt");
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
     await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
+    await writeFile(join(simulationsDirectory, "cached.json"), JSON.stringify({
+      mint,
+      timestamp: new Date(Date.now() - 10 * 60_000).toISOString(),
+      simulationVerdict: "FAIL",
+      liveSendStatus: "LOCKED",
+      riskVerdictInformational: "INSUFFICIENT_DATA",
+      gateResults: [{ name: "Solana RPC simulation succeeded with unitsConsumed", passed: false }],
+      clampedAmountRaw: null,
+      clampedUsdValue: null,
+      unitsConsumed: null,
+      serializedByteLength: null,
+      outUsdValue: null,
+      priceImpactPct: null,
+      logLines: [`taker ${takerWallet}`, `key ${apiKeyPattern}`],
+      takerAddress: { first4: "CLNE", last4: "JZDL" },
+      attemptsMade: 2,
+      verdict: "FAIL",
+      reason: "no route",
+    }), "utf8");
 
     await exportWebData({
       watchlistPath,
       snapshotRoot,
       pollerStatePath: join(directory, "missing-poller-state.json"),
       pollHealthPath: join(directory, "missing-poll-health.json"),
+      simulationsDirectoryPath: simulationsDirectory,
       scenarioDirectory,
       outputDirectory,
       snapshotHtmlPath,
@@ -72,7 +96,13 @@ describe("static web data export", () => {
       executorPreviews: Array<{
         tokenAddress: string;
         snapshotEvaluation: { timestamp: string; verdict: string };
-        simulation: unknown;
+        simulation: {
+          simulationVerdict: string;
+          verdict: string;
+          reason: string;
+          ageMinutes: number;
+          attemptsMade: number;
+        } | null;
       }>;
     };
     expect(summary.status).toBe("no-live-data");
@@ -83,11 +113,30 @@ describe("static web data export", () => {
     expect(summary.executorPreviews[0]).toMatchObject({
       tokenAddress: mint,
       snapshotEvaluation: { verdict: "INSUFFICIENT_DATA" },
-      simulation: null,
+      simulation: {
+        simulationVerdict: "Simulation failed: no route",
+        verdict: "FAIL",
+        reason: "no route",
+        ageMinutes: 10,
+        attemptsMade: 2,
+      },
     });
     const html = await readFile(snapshotHtmlPath, "utf8");
+    const liveSummary = await readFile(join(outputDirectory, "live-summary.json"), "utf8");
+    const bundledData = await readFile(join(directory, "web", "data.js"), "utf8");
+    const exportedPreview = JSON.parse(liveSummary) as {
+      executorPreviews: Array<{ simulation: { logLines: string[] } }>;
+    };
     expect(html).toContain("No watched mints.");
     expect(html).not.toContain("Dfh5&hellip;pump");
+    expect(liveSummary).not.toContain(takerWallet);
+    expect(liveSummary).not.toContain(apiKeyPattern);
+    expect(bundledData).not.toContain(takerWallet);
+    expect(bundledData).not.toContain(apiKeyPattern);
+    expect(exportedPreview.executorPreviews[0]!.simulation.logLines).toEqual([
+      "taker [redacted]",
+      "key [redacted]",
+    ]);
   });
 
   it("exports only derived live and synthetic replay data", async () => {
@@ -254,7 +303,17 @@ describe("static web data export", () => {
         dataAgeMinutes: number | null;
         factors: {
           holderTrend: { status: string };
-          concentrationDrift: { status: string };
+          concentrationDrift: {
+            status: string;
+            evidence: Array<{
+              endpoint: string;
+              params: Record<string, string>;
+              timestamp: string;
+              metric: string;
+              parsedValue: number | string | null;
+              derivation: string;
+            }>;
+          };
           liquidityDecay: { status: string };
         };
         factorSeriesStats: {
@@ -323,6 +382,32 @@ describe("static web data export", () => {
     expect(token.factorSeriesStats.holderTrend.largestGapMinutes).toBeGreaterThan(0);
     expect(token.factorSeriesStats.concentrationDrift.sampleCount).toBeGreaterThan(0);
     expect(token.factorSeriesStats.liquidityDecay.sampleCount).toBeGreaterThan(0);
+    const turnoverMetrics = [
+      "departed wallet count",
+      "entrant wallet count",
+      "departed supply share (%)",
+      "entrant supply share (%)",
+      "net share leaving top 10 (percentage points)",
+      "cohort comparison start timestamp",
+      "cohort comparison end timestamp",
+      "turnover minimum wallets threshold",
+      "turnover minimum net share threshold (percentage points)",
+    ];
+    for (const metric of turnoverMetrics) {
+      const evidence = token.factors.concentrationDrift.evidence.filter((entry) =>
+        entry.metric === metric
+      );
+      expect(evidence.length).toBeGreaterThan(0);
+      expect(evidence.every((entry) =>
+        entry.endpoint === "/onchain/networks/solana/tokens/{token_address}/top_holders" &&
+        entry.params.holders === "40" &&
+        entry.params.comparisonStartTimestamp &&
+        entry.params.comparisonEndTimestamp &&
+        entry.timestamp &&
+        entry.parsedValue !== undefined &&
+        entry.derivation.length > 0
+      )).toBe(true);
+    }
     for (const stats of Object.values(token.factorSeriesStats)) {
       expect(stats.sampleCount).toBeGreaterThanOrEqual(0);
       expect(stats.largestGapMinutes).toBeGreaterThanOrEqual(0);

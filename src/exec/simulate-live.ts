@@ -50,6 +50,51 @@ export interface LiveSimulationDependencies {
   ) => Promise<TransactionSimulationWithLogs>;
 }
 
+export interface PublicHolderSimulationResult {
+  quote: ExitQuote;
+  built: BuiltExitTransaction;
+  simulation: TransactionSimulationWithLogs;
+}
+
+export async function simulatePublicHolderTransaction(options: {
+  mint: string;
+  taker: string;
+  amountRaw: string;
+  slippageBps: number;
+  config: Pick<ExecutionConfig, "jupiterApiKey"> &
+    Partial<Pick<ExecutionConfig, "maxComputeUnitPriceMicroLamports">>;
+  connection: Connection;
+  fetchImpl?: typeof fetch;
+  dependencies?: {
+    quote?: typeof quoteExit;
+    build?: typeof buildExitTx;
+    simulate?: (
+      transaction: VersionedTransaction,
+      connection: Connection,
+    ) => Promise<TransactionSimulationWithLogs>;
+  };
+}): Promise<PublicHolderSimulationResult> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const quote = await (options.dependencies?.quote ?? quoteExit)(
+    options.mint,
+    options.amountRaw,
+    options.slippageBps,
+    options.config,
+    fetchImpl,
+  );
+  const built = await (options.dependencies?.build ?? buildExitTx)(
+    quote,
+    options.taker,
+    options.config,
+    fetchImpl,
+  );
+  const simulation = await (options.dependencies?.simulate ?? simulateTxWithLogs)(
+    built.transaction,
+    options.connection,
+  );
+  return { quote, built, simulation };
+}
+
 type TransactionSimulationWithLogs = TransactionSimulation & { logs?: string[] };
 
 const defaultDependencies: LiveSimulationDependencies = {

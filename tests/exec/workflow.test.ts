@@ -2,13 +2,14 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
 describe("poll workflow execution separation", () => {
-  it("never configures live trading or a wallet secret in GitHub Actions", async () => {
+  it("never enables live trading or configures a wallet secret in GitHub Actions", async () => {
     const workflow = await readFile(
       new URL("../../.github/workflows/poll.yml", import.meta.url),
       "utf8",
     );
     expect(workflow).not.toContain("AGENT_WALLET_SECRET");
-    expect(workflow).not.toContain("EXECUTE_LIVE");
+    expect(workflow).toContain('EXECUTE_LIVE: "false"');
+    expect(workflow).not.toContain('EXECUTE_LIVE: "true"');
   });
 
   it("polls and deploys on schedule and dispatch within the request budgets", async () => {
@@ -20,6 +21,12 @@ describe("poll workflow execution separation", () => {
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toContain('COINGECKO_RUN_REQUEST_CAP: "100"');
     expect(workflow).toContain('COINGECKO_CREDIT_CAP: "20000"');
+    expect(workflow).toContain("npm run simulate:watchlist");
+    expect(workflow).toContain("continue-on-error: true");
+    expect(workflow).toContain("JUPITER_API_KEY: ${{ secrets.JUPITER_API_KEY }}");
+    expect(workflow).toContain("SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}");
+    expect(workflow).toContain('EXECUTE_LIVE: "false"');
+    expect(workflow).not.toContain("AGENT_WALLET_SECRET");
     expect(workflow).toContain("npm run poll:once");
     expect(workflow).toContain("npm run export-web");
     expect(workflow).toContain("poll-health.json");

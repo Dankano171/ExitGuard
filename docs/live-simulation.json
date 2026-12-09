@@ -1,7 +1,7 @@
 {
-  "mint": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
-  "timestamp": "2026-12-09T00:56:14.434Z",
-  "simulationVerdict": "PASS",
+  "mint": "Bn9oW3GVKQdgNJG5w5P53dbuZfUtAehwFAniZYry68T8",
+  "timestamp": "2026-12-09T05:09:13.773Z",
+  "simulationVerdict": "FAIL",
   "liveSendStatus": "LOCKED",
   "riskVerdictInformational": "INSUFFICIENT_DATA",
   "gateResults": [
@@ -39,24 +39,18 @@
     },
     {
       "name": "Solana RPC simulation succeeded with unitsConsumed",
-      "passed": true
+      "passed": false
     }
   ],
-  "clampedAmountRaw": "10180014511",
-  "clampedUsdValue": 4.949999999369182,
-  "unitsConsumed": 135554,
-  "serializedByteLength": 965,
-  "outUsdValue": 4.9438521992609274,
-  "priceImpactPct": "0.0038893298910722896146569597",
-  "logLines": [
-    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
-    "Program ComputeBudget111111111111111111111111111111 success",
-    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
-    "Program ComputeBudget111111111111111111111111111111 success",
-    "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL invoke [1]"
-  ],
+  "clampedAmountRaw": "148176666",
+  "clampedUsdValue": 4.9999999763020435,
+  "unitsConsumed": 0,
+  "serializedByteLength": 698,
+  "outUsdValue": 4.956714144874822,
+  "priceImpactPct": "0.0048402691899426549070570162",
+  "logLines": [],
   "takerAddress": {
-    "first4": "BS53",
-    "last4": "L3KK"
+    "first4": "9XH3",
+    "last4": "5W18"
   }
 }
