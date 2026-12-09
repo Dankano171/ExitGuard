@@ -9,10 +9,26 @@ import { exportWebData } from "../src/web/export.js";
 
 const mint = "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump";
 const pool = "PoolAddressForDashboardTest";
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const policy = parseRiskPolicy(
   JSON.parse(await readFile(new URL("../config/policy.json", import.meta.url), "utf8")) as unknown,
 );
 let directory = "";
+
+function additionalMint(index: number): string {
+  return `${mint.slice(0, -1)}${BASE58[index]}`;
+}
+
+async function writeTrackedUniverse(path: string, mints: string[]): Promise<void> {
+  await writeFile(path, JSON.stringify({
+    updatedAt: "2026-12-06T00:00:00.000Z",
+    trackedMints: mints.map((mintAddress, index) => ({
+      mintAddress,
+      source: index === 0 ? "watchlist" : "megafilter",
+      trackingSince: "2026-12-01T00:00:00.000Z",
+    })),
+  }), "utf8");
+}
 
 afterEach(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
@@ -48,12 +64,15 @@ describe("static web data export", () => {
     const outputDirectory = join(directory, "web", "data");
     const simulationsDirectory = join(directory, "simulations");
     const snapshotHtmlPath = join(directory, "index.html");
+    const trackedMints = [mint, ...Array.from({ length: 10 }, (_, index) => additionalMint(index))];
     const takerWallet = "CLNEVwuSAiGsvPtE74yLhda4beNfd8qfZXVKkUcAJZDL";
     const apiKeyPattern = "jup_test_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     await mkdir(outputDirectory, { recursive: true });
     await mkdir(simulationsDirectory, { recursive: true });
     const watchlistPath = join(directory, "watchlist.txt");
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    const trackedUniversePath = join(directory, "tracked-universe.json");
+    await writeTrackedUniverse(trackedUniversePath, trackedMints);
     await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
     await writeFile(join(simulationsDirectory, "cached.json"), JSON.stringify({
       mint,
@@ -77,6 +96,7 @@ describe("static web data export", () => {
 
     await exportWebData({
       watchlistPath,
+      trackedUniversePath,
       snapshotRoot,
       pollerStatePath: join(directory, "missing-poller-state.json"),
       pollHealthPath: join(directory, "missing-poll-health.json"),
@@ -93,7 +113,11 @@ describe("static web data export", () => {
       status: string;
       message: string;
       lastPoll: { status: string; at: string | null };
-      tokens: unknown[];
+      tokens: Array<{
+        tokenAddress: string;
+        verdict: string;
+        factors: Record<string, { status: string }>;
+      }>;
       executorPreviews: Array<{
         tokenAddress: string;
         snapshotEvaluation: { timestamp: string; verdict: string };
@@ -108,11 +132,16 @@ describe("static web data export", () => {
       }>;
     };
     expect(summary.status).toBe("no-live-data");
-    expect(summary.tokens).toHaveLength(1);
+    expect(summary.tokens).toHaveLength(trackedMints.length);
+    expect(summary.tokens.map((token) => token.tokenAddress)).toEqual(trackedMints);
+    expect(summary.tokens.every((token) =>
+      token.verdict === "INSUFFICIENT_DATA" &&
+      Object.values(token.factors).every((factor) => factor.status === "UNAVAILABLE")
+    )).toBe(true);
     expect(summary.message).toContain("No poll snapshot cache");
     expect(summary.lastPoll).toEqual({ status: "unknown", at: null });
-    expect(summary.executorPreviews).toHaveLength(1);
-    expect(summary.executorPreviews[0]).toMatchObject({
+    expect(summary.executorPreviews).toHaveLength(trackedMints.length);
+    expect(summary.executorPreviews.find((preview) => preview.tokenAddress === mint)).toMatchObject({
       tokenAddress: mint,
       snapshotEvaluation: { verdict: "INSUFFICIENT_DATA" },
       simulation: {
@@ -124,6 +153,9 @@ describe("static web data export", () => {
         clampedAmountBaseUnits: "5000000",
       },
     });
+    expect(summary.executorPreviews
+      .filter((preview) => preview.tokenAddress !== mint)
+      .every((preview) => preview.simulation === null)).toBe(true);
     assertNoSensitiveFieldNames(summary);
     const html = await readFile(snapshotHtmlPath, "utf8");
     const liveSummary = await readFile(join(outputDirectory, "live-summary.json"), "utf8");
@@ -151,10 +183,14 @@ describe("static web data export", () => {
     await mkdir(snapshotRoot, { recursive: true });
     const watchlistPath = join(directory, "watchlist.txt");
     await writeFile(watchlistPath, `${mint}\n${mint}\n`, "utf8");
+    const trackedMints = [mint, additionalMint(11)];
+    const trackedUniversePath = join(directory, "tracked-universe.json");
+    await writeTrackedUniverse(trackedUniversePath, trackedMints);
     await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
 
     await exportWebData({
       watchlistPath,
+      trackedUniversePath,
       snapshotRoot,
       pollerStatePath: join(directory, "missing-poller-state.json"),
       pollHealthPath: join(directory, "missing-poll-health.json"),
@@ -179,7 +215,7 @@ describe("static web data export", () => {
 
     expect(summary).toHaveProperty("tokens");
     expect(summary).toHaveProperty("exportedAt");
-    expect((summary as { tokens: unknown[] }).tokens).toHaveLength(1);
+    expect((summary as { tokens: unknown[] }).tokens).toHaveLength(trackedMints.length);
     expect(html).toContain("Dfh5&hellip;pump");
     expect(slowRug).toHaveProperty("label", "SYNTHETIC");
     expect(priceCrash).toHaveProperty("label", "SYNTHETIC");
@@ -206,6 +242,9 @@ describe("static web data export", () => {
     const snapshotHtmlPath = join(directory, "index.html");
     const watchlistPath = join(directory, "watchlist.txt");
     const pollerStatePath = join(directory, "poller-state.json");
+    const trackedMints = [mint];
+    const trackedUniversePath = join(directory, "tracked-universe.json");
+    await writeTrackedUniverse(trackedUniversePath, trackedMints);
     const store = new SnapshotStore(snapshotRoot);
     const latest = Date.parse("2026-12-06T18:00:00.000Z");
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
@@ -288,6 +327,7 @@ describe("static web data export", () => {
 
     await exportWebData({
       watchlistPath,
+      trackedUniversePath,
       snapshotRoot,
       pollerStatePath,
       pollResultsPath,
@@ -373,12 +413,13 @@ describe("static web data export", () => {
       }>;
     };
     const bundledData = await readFile(join(directory, "web", "data.js"), "utf8");
-    const token = summary.tokens[0]!;
-    expect(summary.tokensWatched).toBe(1);
+    const token = summary.tokens.find((item) => item.tokenAddress === mint)!;
+    expect(summary.tokensWatched).toBe(trackedMints.length);
+    expect(summary.tokens).toHaveLength(trackedMints.length);
     expect(summary.cumulativeRequests).toBe(321);
     expect(summary.lastPoll).toEqual({ status: "failure", at: lastPollAt });
-    expect(summary.executorPreviews).toHaveLength(1);
-    expect(summary.executorPreviews[0]).toMatchObject({
+    expect(summary.executorPreviews).toHaveLength(trackedMints.length);
+    expect(summary.executorPreviews.find((preview) => preview.tokenAddress === mint)).toMatchObject({
       tokenAddress: mint,
       snapshotEvaluation: { verdict: token.verdict },
       simulation: {
