@@ -23,8 +23,9 @@ const policySchema = z.object({
   ),
   cohortTurnoverDuringLiquidityDecay: z.object({
     enabled: z.boolean().default(true),
-    minimumDepartedWallets: z.number().int().positive().default(5),
-  }).default({ enabled: true, minimumDepartedWallets: 5 }),
+    turnoverMinWallets: z.number().int().positive().default(5),
+    turnoverMinNetSharePp: z.number().nonnegative().default(2),
+  }).default({ enabled: true, turnoverMinWallets: 5, turnoverMinNetSharePp: 2 }),
   excludedLabelTerms: z.array(z.string().min(1)),
 });
 

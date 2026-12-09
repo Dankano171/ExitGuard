@@ -18,7 +18,8 @@
   },
   "cohortTurnoverDuringLiquidityDecay": {
     "enabled": true,
-    "minimumDepartedWallets": 5
+    "turnoverMinWallets": 5,
+    "turnoverMinNetSharePp": 2.0
   },
   "excludedLabelTerms": [
     "lp",

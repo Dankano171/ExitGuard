@@ -64,10 +64,15 @@ export interface RiskReport {
     breached: boolean;
   };
   cohortTurnover: {
-    departedWalletCount: Evidenced<number> | null;
-    newEntrantSupplySharePct: Evidenced<number> | null;
-    departedSupplySharePct: Evidenced<number> | null;
-    minimumDepartedWallets: Evidenced<number>;
+    departedWalletCount: Evidenced<number | null>;
+    entrantWalletCount: Evidenced<number | null>;
+    newEntrantSupplySharePct: Evidenced<number | null>;
+    departedSupplySharePct: Evidenced<number | null>;
+    netShareLeavingTop10PctPoints: Evidenced<number | null>;
+    comparisonStartTimestamp: Evidenced<string | null>;
+    comparisonEndTimestamp: Evidenced<string | null>;
+    turnoverMinWallets: Evidenced<number>;
+    turnoverMinNetSharePp: Evidenced<number>;
     policyEnabled: boolean;
   };
   liquidityDecay: {
@@ -231,10 +236,17 @@ function concentrationSeries(
     if (!sampleMembers) continue;
     const byAddress = new Map(sampleMembers.map((member) => [member.address, member]));
     const cohortMembers = cohortAddresses.map((address) => byAddress.get(address));
-    if (cohortMembers.some((member) => member === undefined)) continue;
+    if (cohortMembers.some((member) =>
+      member === undefined ||
+      !Number.isFinite(member.percentage) ||
+      member.percentage < 0 ||
+      member.percentage > 100
+    )) continue;
+    const cohortShare = cohortMembers.reduce((sum, member) => sum + (member?.percentage ?? 0), 0);
+    if (!Number.isFinite(cohortShare) || cohortShare > 100) continue;
     points.push({
       time: item.time,
-      value: cohortMembers.reduce((sum, member) => sum + (member?.percentage ?? 0), 0),
+      value: cohortShare,
       evidence: [
         ...item.snapshot.ts.evidence,
         ...(item.snapshot.members?.evidence ?? item.snapshot.top10Pct.evidence),
@@ -247,42 +259,43 @@ function concentrationSeries(
   };
 }
 
-function validTopTen(snapshot: ConcentrationSnapshot): ConcentrationMember[] | undefined {
+function topTenMembers(snapshot: ConcentrationSnapshot): ConcentrationMember[] | undefined {
   const members = membersFromSnapshot(snapshot);
   if (!members) return undefined;
   const topTen = [...members].sort((left, right) => left.rank - right.rank).slice(0, 10);
   const addresses = new Set<string>();
-  let totalPercentage = 0;
   for (const member of topTen) {
     if (
       typeof member.address !== "string" ||
       member.address.length === 0 ||
       !Number.isInteger(member.rank) ||
       member.rank < 1 ||
-      !Number.isFinite(member.percentage) ||
-      member.percentage < 0 ||
-      member.percentage > 100 ||
       addresses.has(member.address)
     ) return undefined;
     addresses.add(member.address);
-    totalPercentage += member.percentage;
   }
-  if (topTen.length !== 10 || !Number.isFinite(totalPercentage) || totalPercentage > 100) {
-    return undefined;
-  }
-  return topTen;
+  return topTen.length === 10 ? topTen : undefined;
 }
 
 interface CohortTurnover {
-  departedWalletCount: Evidenced<number> | null;
-  newEntrantSupplySharePct: Evidenced<number> | null;
-  departedSupplySharePct: Evidenced<number> | null;
+  departedWalletCount: Evidenced<number | null>;
+  entrantWalletCount: Evidenced<number | null>;
+  newEntrantSupplySharePct: Evidenced<number | null>;
+  departedSupplySharePct: Evidenced<number | null>;
+  netShareLeavingTop10PctPoints: Evidenced<number | null>;
+  comparisonStartTimestamp: Evidenced<string | null>;
+  comparisonEndTimestamp: Evidenced<string | null>;
+  turnoverMinWallets: Evidenced<number>;
+  turnoverMinNetSharePp: Evidenced<number>;
 }
 
 function cohortTurnover(
   snapshots: ConcentrationSnapshot[],
   windowStart: number,
   minimumHistoryHours: number,
+  turnoverMinWallets: number,
+  turnoverMinNetSharePp: number,
+  evaluatedAt: string,
 ): CohortTurnover {
   const ordered = snapshots
     .map((snapshot) => ({ snapshot, time: Date.parse(snapshot.ts.value) }))
@@ -290,66 +303,81 @@ function cohortTurnover(
     .sort((left, right) => left.time - right.time);
   const first = ordered[0];
   const last = ordered.at(-1);
-  if (
-    !first ||
-    !last ||
-    first === last ||
-    (last.time - first.time) / HOUR_MS < minimumHistoryHours
-  ) {
+  const startTimestamp = first?.snapshot.ts.value ?? null;
+  const endTimestamp = last?.snapshot.ts.value ?? null;
+  const hasComparableWindow = Boolean(
+    first && last && first !== last &&
+    (last.time - first.time) / HOUR_MS >= minimumHistoryHours,
+  );
+  const firstTopTen = hasComparableWindow && first ? topTenMembers(first.snapshot) : undefined;
+  const lastTopTen = hasComparableWindow && last ? topTenMembers(last.snapshot) : undefined;
+  const firstByAddress = new Map(firstTopTen?.map((member) => [member.address, member]) ?? []);
+  const lastByAddress = new Map(lastTopTen?.map((member) => [member.address, member]) ?? []);
+  const departed = firstTopTen?.filter((member) => !lastByAddress.has(member.address)) ?? [];
+  const entrants = lastTopTen?.filter((member) => !firstByAddress.has(member.address)) ?? [];
+  const departedWalletCount = firstTopTen && lastTopTen ? departed.length : null;
+  const entrantWalletCount = firstTopTen && lastTopTen ? entrants.length : null;
+  const validShares = (members: ConcentrationMember[]) => members.every((member) =>
+    Number.isFinite(member.percentage) && member.percentage >= 0 && member.percentage <= 100
+  );
+  const hasValidShares = Boolean(
+    firstTopTen && lastTopTen && validShares(firstTopTen) && validShares(lastTopTen) &&
+    firstTopTen.reduce((sum, member) => sum + member.percentage, 0) <= 100 &&
+    lastTopTen.reduce((sum, member) => sum + member.percentage, 0) <= 100
+  );
+  const newEntrantSupplySharePct = hasValidShares
+    ? entrants.reduce((sum, member) => sum + member.percentage, 0)
+    : null;
+  const departedSupplySharePct = hasValidShares
+    ? departed.reduce((sum, member) => sum + member.percentage, 0)
+    : null;
+  const netShareLeavingTop10PctPoints =
+    newEntrantSupplySharePct !== null && departedSupplySharePct !== null
+      ? departedSupplySharePct - newEntrantSupplySharePct
+      : null;
+  const sourceFor = (snapshot: ConcentrationSnapshot | undefined, timestamp: string | null) => {
+    const source = snapshot?.members?.evidence[0] ??
+      snapshot?.top10Pct.evidence[0] ??
+      snapshot?.ts.evidence[0];
     return {
-      departedWalletCount: null,
-      newEntrantSupplySharePct: null,
-      departedSupplySharePct: null,
+      fetchedAt: source?.fetchedAt ?? timestamp ?? evaluatedAt,
     };
-  }
-  const firstTopTen = validTopTen(first.snapshot);
-  const lastTopTen = validTopTen(last.snapshot);
-  const sourceEvidence = (snapshot: ConcentrationSnapshot) =>
-    snapshot.members?.evidence ?? snapshot.top10Pct.evidence;
-  const firstEvidence = sourceEvidence(first.snapshot);
-  const lastEvidence = sourceEvidence(last.snapshot);
-  if (!firstTopTen || !lastTopTen || firstEvidence.length === 0 || lastEvidence.length === 0) {
-    return {
-      departedWalletCount: null,
-      newEntrantSupplySharePct: null,
-      departedSupplySharePct: null,
-    };
-  }
-
-  const firstByAddress = new Map(firstTopTen.map((member) => [member.address, member]));
-  const lastByAddress = new Map(lastTopTen.map((member) => [member.address, member]));
-  const departed = firstTopTen.filter((member) => !lastByAddress.has(member.address));
-  const entrants = lastTopTen.filter((member) => !firstByAddress.has(member.address));
-  const newEntrantSupplySharePct = entrants.reduce((sum, member) => sum + member.percentage, 0);
-  const departedSupplySharePct = departed.reduce((sum, member) => sum + member.percentage, 0);
-  if (
-    !Number.isFinite(newEntrantSupplySharePct) ||
-    newEntrantSupplySharePct > 100 ||
-    !Number.isFinite(departedSupplySharePct) ||
-    departedSupplySharePct > 100
-  ) {
-    return {
-      departedWalletCount: null,
-      newEntrantSupplySharePct: null,
-      departedSupplySharePct: null,
-    };
-  }
-
-  const startTimestamp = first.snapshot.ts.value;
-  const endTimestamp = last.snapshot.ts.value;
-  const withEvidence = (value: number, metric: string): Evidenced<number> => ({
+  };
+  const sources = [
+    sourceFor(first?.snapshot, startTimestamp),
+    ...(last && last !== first ? [sourceFor(last.snapshot, endTimestamp)] : []),
+  ];
+  const withEvidence = <T>(value: T, metric: string, derivation: string): Evidenced<T> => ({
     value,
-    evidence: [...firstEvidence, ...lastEvidence].map((source) => ({
-      endpoint: source.endpoint,
+    evidence: sources.map((source) => ({
+      endpoint: "/onchain/networks/solana/tokens/{token_address}/top_holders",
       paramsWithoutKey: {
-        ...source.paramsWithoutKey,
-        comparisonStartTimestamp: startTimestamp,
-        comparisonEndTimestamp: endTimestamp,
-        derivation: metric === "departedWalletCount"
-          ? "count of baseline top-10 addresses absent from current top-10"
-          : metric === "newEntrantSupplySharePct"
-            ? "sum of current percentage values for current top-10 addresses absent from baseline top-10"
-            : "sum of baseline percentage values for baseline top-10 addresses absent from current top-10",
+        holders: "40",
+        comparisonStartTimestamp: startTimestamp ?? "unavailable",
+        comparisonEndTimestamp: endTimestamp ?? "unavailable",
+        derivation,
+      },
+      fetchedAt: source.fetchedAt,
+      rawValue: value,
+      jsonPointer: `/derived/cohortTurnover/${metric}`,
+    })),
+  });
+  const startEvidence = sources.slice(0, 1);
+  const endEvidence = sources.slice(-1);
+  const timestampMetric = (
+    value: string | null,
+    metric: string,
+    derivation: string,
+    selectedSources: typeof sources,
+  ): Evidenced<string | null> => ({
+    value,
+    evidence: selectedSources.map((source) => ({
+      endpoint: "/onchain/networks/solana/tokens/{token_address}/top_holders",
+      paramsWithoutKey: {
+        holders: "40",
+        comparisonStartTimestamp: startTimestamp ?? "unavailable",
+        comparisonEndTimestamp: endTimestamp ?? "unavailable",
+        derivation,
       },
       fetchedAt: source.fetchedAt,
       rawValue: value,
@@ -357,9 +385,53 @@ function cohortTurnover(
     })),
   });
   return {
-    departedWalletCount: withEvidence(departed.length, "departedWalletCount"),
-    newEntrantSupplySharePct: withEvidence(newEntrantSupplySharePct, "newEntrantSupplySharePct"),
-    departedSupplySharePct: withEvidence(departedSupplySharePct, "departedSupplySharePct"),
+    departedWalletCount: withEvidence(
+      departedWalletCount,
+      "departedWalletCount",
+      "Count baseline top-10 addresses absent from the current top-10.",
+    ),
+    entrantWalletCount: withEvidence(
+      entrantWalletCount,
+      "entrantWalletCount",
+      "Count current top-10 addresses absent from the baseline top-10.",
+    ),
+    newEntrantSupplySharePct: withEvidence(
+      newEntrantSupplySharePct,
+      "newEntrantSupplySharePct",
+      "Sum current percentage values for current top-10 addresses absent from the baseline top-10.",
+    ),
+    departedSupplySharePct: withEvidence(
+      departedSupplySharePct,
+      "departedSupplySharePct",
+      "Sum baseline percentage values for baseline top-10 addresses absent from the current top-10.",
+    ),
+    netShareLeavingTop10PctPoints: withEvidence(
+      netShareLeavingTop10PctPoints,
+      "netShareLeavingTop10PctPoints",
+      "Departed supply share minus entrant supply share, in percentage points.",
+    ),
+    comparisonStartTimestamp: timestampMetric(
+      startTimestamp,
+      "comparisonStartTimestamp",
+      "Timestamp of the earliest top-10 snapshot in the comparison window.",
+      startEvidence,
+    ),
+    comparisonEndTimestamp: timestampMetric(
+      endTimestamp,
+      "comparisonEndTimestamp",
+      "Timestamp of the latest top-10 snapshot in the comparison window.",
+      endEvidence,
+    ),
+    turnoverMinWallets: withEvidence(
+      turnoverMinWallets,
+      "turnoverMinWallets",
+      "Configured minimum number of departed top-10 wallets required by the turnover rule.",
+    ),
+    turnoverMinNetSharePp: withEvidence(
+      turnoverMinNetSharePp,
+      "turnoverMinNetSharePp",
+      "Configured minimum net supply share leaving the top 10, in percentage points.",
+    ),
   };
 }
 
@@ -464,10 +536,14 @@ export function evaluateRisk(
   const liquidityChange = latestLiquidity && oldestLiquidity
     ? finiteChange(latestLiquidity.value, oldestLiquidity.value)
     : undefined;
+  const turnoverRule = policy.cohortTurnoverDuringLiquidityDecay;
   const turnover = cohortTurnover(
     concentrationSnapshots,
     pointWindowStart,
     policy.minimumPointHistoryHours,
+    turnoverRule.turnoverMinWallets,
+    turnoverRule.turnoverMinNetSharePp,
+    evaluatedAt,
   );
 
   const holderSpanHours = holders.length > 1
@@ -600,7 +676,15 @@ export function evaluateRisk(
       ...(liquidityChange === undefined ? ["Pinned-pool reserve change is not computable"] : []),
     ],
   };
-  const turnoverRule = policy.cohortTurnoverDuringLiquidityDecay;
+  const turnoverFigures = [
+    turnover.departedWalletCount.value,
+    turnover.entrantWalletCount.value,
+    turnover.departedSupplySharePct.value,
+    turnover.newEntrantSupplySharePct.value,
+    turnover.netShareLeavingTop10PctPoints.value,
+  ];
+  const departedWalletCount = turnover.departedWalletCount.value;
+  const netShareLeavingTop10PctPoints = turnover.netShareLeavingTop10PctPoints.value;
   const liquidityAlreadyBreached =
     factorReasons.liquidityDecay.length === 0 &&
     liquidityChange !== undefined &&
@@ -608,8 +692,17 @@ export function evaluateRisk(
   const cohortTurnoverTriggered =
     turnoverRule.enabled &&
     liquidityAlreadyBreached &&
-    turnover.departedWalletCount !== null &&
-    turnover.departedWalletCount.value >= turnoverRule.minimumDepartedWallets;
+    turnoverFigures.every((value) => value !== null && Number.isFinite(value)) &&
+    turnover.comparisonStartTimestamp.value !== null &&
+    Number.isFinite(Date.parse(turnover.comparisonStartTimestamp.value)) &&
+    turnover.comparisonEndTimestamp.value !== null &&
+    Number.isFinite(Date.parse(turnover.comparisonEndTimestamp.value)) &&
+    Number.isFinite(turnoverRule.turnoverMinWallets) &&
+    Number.isFinite(turnoverRule.turnoverMinNetSharePp) &&
+    departedWalletCount !== null &&
+    departedWalletCount >= turnoverRule.turnoverMinWallets &&
+    netShareLeavingTop10PctPoints !== null &&
+    netShareLeavingTop10PctPoints >= turnoverRule.turnoverMinNetSharePp;
   if (cohortTurnoverTriggered) factorReasons.concentrationDrift = [];
   const coverage = {
     sufficient: false,
@@ -733,11 +826,6 @@ export function evaluateRisk(
   };
   const cohortTurnoverReport = {
     ...turnover,
-    minimumDepartedWallets: policyMetric(
-      turnoverRule.minimumDepartedWallets,
-      "/cohortTurnoverDuringLiquidityDecay/minimumDepartedWallets",
-      evaluatedAt,
-    ),
     policyEnabled: turnoverRule.enabled,
   };
   const liquidityDecay = {
@@ -798,7 +886,6 @@ export function evaluateRisk(
     ...concentrationDrift.weight.evidence,
     ...liquidityDecay.thresholdPct.evidence,
     ...liquidityDecay.weight.evidence,
-    ...cohortTurnoverReport.minimumDepartedWallets.evidence,
     ...coverage.comparisonWindowHours.evidence,
     ...coverage.maximumHolderAnchorGapHours.evidence,
     ...coverage.minimumHolderHistoryHours.evidence,

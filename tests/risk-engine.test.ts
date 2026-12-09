@@ -108,7 +108,18 @@ function makeReport(
   }, policyArg, new Date(baseTime).toISOString());
 }
 
-function makeRecordedTurnoverInput(includeLatestMembers = true) {
+function makeRecordedTurnoverInput(options: {
+  includeLatestMembers?: boolean;
+  rotationCount?: number;
+  entrantShareReductionPct?: number;
+  invalidateLatestShare?: boolean;
+} = {}) {
+  const {
+    includeLatestMembers = true,
+    rotationCount = 5,
+    entrantShareReductionPct = 0.5,
+    invalidateLatestShare = false,
+  } = options;
   type HolderRow = {
     rank: number;
     address: string;
@@ -146,7 +157,7 @@ function makeRecordedTurnoverInput(includeLatestMembers = true) {
     .sort((left, right) => left.rank - right.rank)
     .slice(0, 10);
   const rotatedAddresses = new Map(
-    eligible.slice(0, 5).map((holder, index) => [
+    eligible.slice(0, rotationCount).map((holder, index) => [
       holder.address,
       `replacement-wallet-${index + 1}`,
     ]),
@@ -154,6 +165,9 @@ function makeRecordedTurnoverInput(includeLatestMembers = true) {
   const currentRows = baselineRows.map((holder) => ({
     ...holder,
     address: rotatedAddresses.get(holder.address) ?? holder.address,
+    percentage: rotatedAddresses.has(holder.address)
+      ? String(Number(holder.percentage) - entrantShareReductionPct)
+      : holder.percentage,
   }));
   const topHoldersAt = (time: string, rows: HolderRow[]) => normalizeTopHolders({
     data: {
@@ -170,6 +184,9 @@ function makeRecordedTurnoverInput(includeLatestMembers = true) {
   const startingConcentration = topHoldersAt(startTime, baselineRows);
   const latestConcentration = topHoldersAt(endTime, currentRows);
   const concentrationSnapshots = [startingConcentration, latestConcentration];
+  if (invalidateLatestShare && latestConcentration.members) {
+    latestConcentration.members.value[0]!.percentage = Number.NaN;
+  }
   if (!includeLatestMembers) {
     const latest = concentrationSnapshots[1]!;
     delete latest.members;
@@ -213,9 +230,14 @@ function expectMeasuredNumbersHaveEvidence(report: RiskReport): void {
     report.concentrationDrift.thresholdPctPoints,
     report.concentrationDrift.weight,
     report.cohortTurnover.departedWalletCount,
+    report.cohortTurnover.entrantWalletCount,
     report.cohortTurnover.newEntrantSupplySharePct,
     report.cohortTurnover.departedSupplySharePct,
-    report.cohortTurnover.minimumDepartedWallets,
+    report.cohortTurnover.netShareLeavingTop10PctPoints,
+    report.cohortTurnover.comparisonStartTimestamp,
+    report.cohortTurnover.comparisonEndTimestamp,
+    report.cohortTurnover.turnoverMinWallets,
+    report.cohortTurnover.turnoverMinNetSharePp,
     report.liquidityDecay.changeReservePct,
     report.liquidityDecay.thresholdPct,
     report.liquidityDecay.weight,
@@ -421,34 +443,98 @@ describe("deterministic risk engine", () => {
       concentrationSnapshots: scenario.concentrations,
       liquiditySnapshots: scenario.liquidities,
     }, policy, new Date(baseTime).toISOString());
-    const departedEvidence = report.cohortTurnover.departedWalletCount!.evidence;
     const output = renderCompactReport(report);
 
     expect(report.liquidityDecay.changeReservePct?.value).toBeCloseTo(-25.1);
     expect(report.cohortTurnover.departedWalletCount?.value).toBe(5);
+    expect(report.cohortTurnover.entrantWalletCount.value).toBe(5);
     expect(report.cohortTurnover.newEntrantSupplySharePct?.value).toBeGreaterThan(0);
     expect(report.cohortTurnover.departedSupplySharePct?.value).toBeGreaterThan(0);
+    expect(report.cohortTurnover.netShareLeavingTop10PctPoints.value).toBeGreaterThanOrEqual(2);
     expect(report.concentrationDrift.status).toBe("AVAILABLE");
     expect(report.concentrationDrift.breached).toBe(true);
     expect(report.concentrationDrift.reason).toBe("cohort turnover during liquidity decay");
     expect(report.verdict).toBe("EXIT");
-    expect(departedEvidence).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        endpoint: "/onchain/networks/solana/tokens/{token_address}/top_holders",
-        paramsWithoutKey: expect.objectContaining({
-          comparisonStartTimestamp: scenario.concentrations[0]!.ts.value,
-          comparisonEndTimestamp: scenario.concentrations[1]!.ts.value,
-          derivation: expect.stringContaining("count of baseline top-10 addresses"),
-        }),
-        jsonPointer: "/derived/cohortTurnover/departedWalletCount",
-      }),
+    const turnoverEvidence = report.evidence.filter((entry) =>
+      entry.jsonPointer.startsWith("/derived/cohortTurnover/")
+    );
+    expect(turnoverEvidence.map((entry) => entry.jsonPointer)).toEqual(expect.arrayContaining([
+      "/derived/cohortTurnover/departedWalletCount",
+      "/derived/cohortTurnover/entrantWalletCount",
+      "/derived/cohortTurnover/departedSupplySharePct",
+      "/derived/cohortTurnover/newEntrantSupplySharePct",
+      "/derived/cohortTurnover/netShareLeavingTop10PctPoints",
+      "/derived/cohortTurnover/comparisonStartTimestamp",
+      "/derived/cohortTurnover/comparisonEndTimestamp",
+      "/derived/cohortTurnover/turnoverMinWallets",
+      "/derived/cohortTurnover/turnoverMinNetSharePp",
     ]));
-    expect(report.evidence).toEqual(expect.arrayContaining(departedEvidence));
+    expect(turnoverEvidence.every((entry) =>
+      entry.endpoint === "/onchain/networks/solana/tokens/{token_address}/top_holders" &&
+      entry.paramsWithoutKey.holders === "40" &&
+      entry.paramsWithoutKey.comparisonStartTimestamp === scenario.concentrations[0]!.ts.value &&
+      entry.paramsWithoutKey.comparisonEndTimestamp === scenario.concentrations[1]!.ts.value &&
+      typeof entry.paramsWithoutKey.derivation === "string" &&
+      entry.paramsWithoutKey.derivation.length > 0 &&
+      entry.fetchedAt &&
+      entry.rawValue !== undefined
+    )).toBe(true);
     expect(output).toContain("AVAILABLE: cohort turnover during liquidity decay");
     expect(output).toContain("comparisonStartTimestamp");
     expect(output).toContain("comparisonEndTimestamp");
     expect(output).toContain("derivation");
     expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("does not apply the turnover rule when five wallets rotate but net share leaving is too small", () => {
+    const scenario = makeRecordedTurnoverInput({ entrantShareReductionPct: 0.1 });
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: scenario.holders,
+      concentrationSnapshots: scenario.concentrations,
+      liquiditySnapshots: scenario.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(report.cohortTurnover.departedWalletCount.value).toBe(5);
+    expect(report.cohortTurnover.netShareLeavingTop10PctPoints.value).toBeCloseTo(0.5);
+    expect(report.concentrationDrift.status).toBe("UNAVAILABLE");
+    expect(report.concentrationDrift.breached).toBe(false);
+    expect(report.verdict).toBe("WATCH");
+  });
+
+  it("does not apply the turnover rule to a stable cohort during a liquidity breach", () => {
+    const scenario = makeRecordedTurnoverInput({ rotationCount: 0 });
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: scenario.holders,
+      concentrationSnapshots: scenario.concentrations,
+      liquiditySnapshots: scenario.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(report.cohortTurnover.departedWalletCount.value).toBe(0);
+    expect(report.cohortTurnover.netShareLeavingTop10PctPoints.value).toBe(0);
+    expect(report.concentrationDrift.status).toBe("AVAILABLE");
+    expect(report.concentrationDrift.breached).toBe(false);
+    expect(report.concentrationDrift.reason).toBeNull();
+    expect(report.verdict).toBe("WATCH");
+  });
+
+  it("does not apply the turnover rule when a top-10 share is missing or non-finite", () => {
+    const scenario = makeRecordedTurnoverInput({ invalidateLatestShare: true });
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: scenario.holders,
+      concentrationSnapshots: scenario.concentrations,
+      liquiditySnapshots: scenario.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(report.cohortTurnover.departedWalletCount.value).toBe(5);
+    expect(report.cohortTurnover.departedSupplySharePct.value).toBeNull();
+    expect(report.cohortTurnover.newEntrantSupplySharePct.value).toBeNull();
+    expect(report.cohortTurnover.netShareLeavingTop10PctPoints.value).toBeNull();
+    expect(report.concentrationDrift.breached).toBe(false);
+    expect(report.concentrationDrift.reason).toBeNull();
+    expect(report.verdict).toBe("WATCH");
   });
 
   it("does not apply the turnover rule when disabled", () => {
@@ -467,7 +553,7 @@ describe("deterministic risk engine", () => {
       liquiditySnapshots: scenario.liquidities,
     }, disabledPolicy, new Date(baseTime).toISOString());
 
-    expect(report.cohortTurnover.departedWalletCount?.value).toBe(5);
+    expect(report.cohortTurnover.departedWalletCount.value).toBe(5);
     expect(report.concentrationDrift.status).toBe("UNAVAILABLE");
     expect(report.concentrationDrift.breached).toBe(false);
     expect(report.concentrationDrift.reason).toBeNull();
@@ -475,7 +561,7 @@ describe("deterministic risk engine", () => {
   });
 
   it("does not apply the turnover rule when the latest cohort data is missing", () => {
-    const scenario = makeRecordedTurnoverInput(false);
+    const scenario = makeRecordedTurnoverInput({ includeLatestMembers: false });
     const report = evaluateRisk({
       tokenAddress,
       holderSnapshots: scenario.holders,
@@ -483,7 +569,7 @@ describe("deterministic risk engine", () => {
       liquiditySnapshots: scenario.liquidities,
     }, policy, new Date(baseTime).toISOString());
 
-    expect(report.cohortTurnover.departedWalletCount).toBeNull();
+    expect(report.cohortTurnover.departedWalletCount.value).toBeNull();
     expect(report.concentrationDrift.status).toBe("UNAVAILABLE");
     expect(report.concentrationDrift.breached).toBe(false);
     expect(report.concentrationDrift.reason).toBeNull();
@@ -580,7 +666,8 @@ describe("deterministic risk engine", () => {
     });
     expect(parsed.cohortTurnoverDuringLiquidityDecay).toEqual({
       enabled: true,
-      minimumDepartedWallets: 5,
+      turnoverMinWallets: 5,
+      turnoverMinNetSharePp: 2,
     });
   });
 });

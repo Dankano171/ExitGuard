@@ -24,8 +24,8 @@ function dataPoint(point: RiskPoint | null): string {
   return `${point.ts.value}=${point.value.value}`;
 }
 
-function nullableMetric<T>(metric: Evidenced<T> | null, unit = ""): string {
-  return metric === null ? "unavailable" : `${metric.value}${unit}`;
+function nullableMetric<T>(metric: Evidenced<T | null> | null, unit = ""): string {
+  return metric === null || metric.value === null ? "unavailable" : `${metric.value}${unit}`;
 }
 
 function factorLine(
@@ -90,10 +90,16 @@ export function renderCompactReport(
       report.concentrationDrift.status,
       report.concentrationDrift.unavailableReason ?? report.concentrationDrift.reason,
     ),
-    `Top-10 cohort turnover | departed=${nullableMetric(report.cohortTurnover.departedWalletCount)} | new entrant supply=${nullableMetric(report.cohortTurnover.newEntrantSupplySharePct, "%")} | departed supply=${nullableMetric(report.cohortTurnover.departedSupplySharePct, "%")} | threshold=${report.cohortTurnover.minimumDepartedWallets.value}; ${evidenceRefs([
+    `Top-10 cohort turnover | departed=${nullableMetric(report.cohortTurnover.departedWalletCount)} | entrants=${nullableMetric(report.cohortTurnover.entrantWalletCount)} | entrant supply=${nullableMetric(report.cohortTurnover.newEntrantSupplySharePct, "%")} | departed supply=${nullableMetric(report.cohortTurnover.departedSupplySharePct, "%")} | net leaving=${nullableMetric(report.cohortTurnover.netShareLeavingTop10PctPoints, " pp")} | thresholds=${report.cohortTurnover.turnoverMinWallets.value} wallets / ${report.cohortTurnover.turnoverMinNetSharePp.value} pp; ${evidenceRefs([
       ...(report.cohortTurnover.departedWalletCount?.evidence ?? []),
+      ...(report.cohortTurnover.entrantWalletCount?.evidence ?? []),
       ...(report.cohortTurnover.newEntrantSupplySharePct?.evidence ?? []),
       ...(report.cohortTurnover.departedSupplySharePct?.evidence ?? []),
+      ...(report.cohortTurnover.netShareLeavingTop10PctPoints?.evidence ?? []),
+      ...report.cohortTurnover.comparisonStartTimestamp.evidence,
+      ...report.cohortTurnover.comparisonEndTimestamp.evidence,
+      ...report.cohortTurnover.turnoverMinWallets.evidence,
+      ...report.cohortTurnover.turnoverMinNetSharePp.evidence,
     ]) || "no comparable top-10 evidence"}`,
     factorLine(
       "Liquidity decay",
