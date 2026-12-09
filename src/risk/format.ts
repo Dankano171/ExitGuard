@@ -88,8 +88,13 @@ export function renderCompactReport(
       [["top10 change", report.concentrationDrift.changeTop10PctPoints, " pp"]],
       [["increase", report.concentrationDrift.thresholdPctPoints]],
       report.concentrationDrift.status,
-      report.concentrationDrift.unavailableReason,
+      report.concentrationDrift.unavailableReason ?? report.concentrationDrift.reason,
     ),
+    `Top-10 cohort turnover | departed=${nullableMetric(report.cohortTurnover.departedWalletCount)} | new entrant supply=${nullableMetric(report.cohortTurnover.newEntrantSupplySharePct, "%")} | departed supply=${nullableMetric(report.cohortTurnover.departedSupplySharePct, "%")} | threshold=${report.cohortTurnover.minimumDepartedWallets.value}; ${evidenceRefs([
+      ...(report.cohortTurnover.departedWalletCount?.evidence ?? []),
+      ...(report.cohortTurnover.newEntrantSupplySharePct?.evidence ?? []),
+      ...(report.cohortTurnover.departedSupplySharePct?.evidence ?? []),
+    ]) || "no comparable top-10 evidence"}`,
     factorLine(
       "Liquidity decay",
       "pool reserveUsd",

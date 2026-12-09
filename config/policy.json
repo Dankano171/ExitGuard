@@ -16,6 +16,10 @@
     "concentrationDrift": 30,
     "liquidityDecay": 30
   },
+  "cohortTurnoverDuringLiquidityDecay": {
+    "enabled": true,
+    "minimumDepartedWallets": 5
+  },
   "excludedLabelTerms": [
     "lp",
     "pool",

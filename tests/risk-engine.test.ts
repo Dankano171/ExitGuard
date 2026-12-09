@@ -6,10 +6,14 @@ import type {
   LiquiditySnapshot,
   PriceSnapshot,
 } from "../src/data/types.js";
-import { normalizeHoldersChart, normalizeTopHolders } from "../src/data/normalizers.js";
+import {
+  normalizeHoldersChart,
+  normalizePoolDetails,
+  normalizeTopHolders,
+} from "../src/data/normalizers.js";
 import { evidenced, type EvidenceContext, type Evidenced } from "../src/evidence/evidence.js";
 import { evaluateRisk, type RiskReport } from "../src/risk/engine.js";
-import { renderCheckOutput } from "../src/risk/format.js";
+import { renderCheckOutput, renderCompactReport } from "../src/risk/format.js";
 import { parseRiskPolicy, type RiskPolicy } from "../src/risk/policy.js";
 
 const policy = parseRiskPolicy(
@@ -104,6 +108,90 @@ function makeReport(
   }, policyArg, new Date(baseTime).toISOString());
 }
 
+function makeRecordedTurnoverInput(includeLatestMembers = true) {
+  type HolderRow = {
+    rank: number;
+    address: string;
+    label: string | null;
+    amount: string;
+    percentage: string;
+    value: string;
+  };
+  const topHolderResponse = JSON.parse(
+    readFileSync(new URL("../fixtures/top-holders.json", import.meta.url), "utf8"),
+  ) as {
+    data: {
+      attributes: {
+        last_updated_at: string;
+        holders: HolderRow[];
+      };
+    };
+  };
+  const poolResponse = JSON.parse(
+    readFileSync(new URL("../fixtures/pool-details.json", import.meta.url), "utf8"),
+  ) as { data: { attributes: { reserve_in_usd: string } } };
+  const startTime = new Date(baseTime - 48 * HOUR_MS).toISOString();
+  const endTime = new Date(baseTime).toISOString();
+  const sourceRows = topHolderResponse.data.attributes.holders;
+  const additionalHolder = {
+    ...sourceRows.at(-1)!,
+    rank: 11,
+    address: "additional-recorded-fixture-holder",
+    label: null,
+    percentage: "0.5",
+  };
+  const baselineRows = [...sourceRows, additionalHolder];
+  const eligible = baselineRows
+    .filter((holder) => holder.label?.toLocaleLowerCase() !== "lp")
+    .sort((left, right) => left.rank - right.rank)
+    .slice(0, 10);
+  const rotatedAddresses = new Map(
+    eligible.slice(0, 5).map((holder, index) => [
+      holder.address,
+      `replacement-wallet-${index + 1}`,
+    ]),
+  );
+  const currentRows = baselineRows.map((holder) => ({
+    ...holder,
+    address: rotatedAddresses.get(holder.address) ?? holder.address,
+  }));
+  const topHoldersAt = (time: string, rows: HolderRow[]) => normalizeTopHolders({
+    data: {
+      attributes: {
+        last_updated_at: time,
+        holders: rows,
+      },
+    },
+  }, {
+    endpoint: "/onchain/networks/solana/tokens/{token_address}/top_holders",
+    paramsWithoutKey: { holders: "40" },
+    fetchedAt: time,
+  }, policy.excludedLabelTerms);
+  const startingConcentration = topHoldersAt(startTime, baselineRows);
+  const latestConcentration = topHoldersAt(endTime, currentRows);
+  const concentrationSnapshots = [startingConcentration, latestConcentration];
+  if (!includeLatestMembers) {
+    const latest = concentrationSnapshots[1]!;
+    delete latest.members;
+    latest.top10Pct = numberValue(latest.top10Pct.value, "/holders/latest/top10Pct", endTime);
+  }
+
+  const poolAt = (time: string, reserve: string) => {
+    poolResponse.data.attributes.reserve_in_usd = reserve;
+    return normalizePoolDetails(poolResponse, {
+      endpoint: "/onchain/networks/solana/pools/8WwcNqdZjCY5Pt7AkhupAFknV2txca9sq6YBkGzLbvdt",
+      paramsWithoutKey: { include_composition: "true" },
+      fetchedAt: time,
+    });
+  };
+  const series = syntheticInput();
+  return {
+    holders: series.holders,
+    concentrations: concentrationSnapshots,
+    liquidities: [poolAt(startTime, "1000000"), poolAt(endTime, "749000")],
+  };
+}
+
 function expectMeasuredNumbersHaveEvidence(report: RiskReport): void {
   expect(report.score.evidence.length).toBeGreaterThan(0);
   for (const measured of [
@@ -124,6 +212,10 @@ function expectMeasuredNumbersHaveEvidence(report: RiskReport): void {
     report.concentrationDrift.changeTop10PctPoints,
     report.concentrationDrift.thresholdPctPoints,
     report.concentrationDrift.weight,
+    report.cohortTurnover.departedWalletCount,
+    report.cohortTurnover.newEntrantSupplySharePct,
+    report.cohortTurnover.departedSupplySharePct,
+    report.cohortTurnover.minimumDepartedWallets,
     report.liquidityDecay.changeReservePct,
     report.liquidityDecay.thresholdPct,
     report.liquidityDecay.weight,
@@ -321,6 +413,83 @@ describe("deterministic risk engine", () => {
     expect(legacyReport.concentrationDrift.changeTop10PctPoints?.value).toBeCloseTo(-1);
   });
 
+  it("uses evidenced cohort turnover during a pinned-pool liquidity breach", () => {
+    const scenario = makeRecordedTurnoverInput();
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: scenario.holders,
+      concentrationSnapshots: scenario.concentrations,
+      liquiditySnapshots: scenario.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+    const departedEvidence = report.cohortTurnover.departedWalletCount!.evidence;
+    const output = renderCompactReport(report);
+
+    expect(report.liquidityDecay.changeReservePct?.value).toBeCloseTo(-25.1);
+    expect(report.cohortTurnover.departedWalletCount?.value).toBe(5);
+    expect(report.cohortTurnover.newEntrantSupplySharePct?.value).toBeGreaterThan(0);
+    expect(report.cohortTurnover.departedSupplySharePct?.value).toBeGreaterThan(0);
+    expect(report.concentrationDrift.status).toBe("AVAILABLE");
+    expect(report.concentrationDrift.breached).toBe(true);
+    expect(report.concentrationDrift.reason).toBe("cohort turnover during liquidity decay");
+    expect(report.verdict).toBe("EXIT");
+    expect(departedEvidence).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        endpoint: "/onchain/networks/solana/tokens/{token_address}/top_holders",
+        paramsWithoutKey: expect.objectContaining({
+          comparisonStartTimestamp: scenario.concentrations[0]!.ts.value,
+          comparisonEndTimestamp: scenario.concentrations[1]!.ts.value,
+          derivation: expect.stringContaining("count of baseline top-10 addresses"),
+        }),
+        jsonPointer: "/derived/cohortTurnover/departedWalletCount",
+      }),
+    ]));
+    expect(report.evidence).toEqual(expect.arrayContaining(departedEvidence));
+    expect(output).toContain("AVAILABLE: cohort turnover during liquidity decay");
+    expect(output).toContain("comparisonStartTimestamp");
+    expect(output).toContain("comparisonEndTimestamp");
+    expect(output).toContain("derivation");
+    expectMeasuredNumbersHaveEvidence(report);
+  });
+
+  it("does not apply the turnover rule when disabled", () => {
+    const scenario = makeRecordedTurnoverInput();
+    const disabledPolicy = {
+      ...policy,
+      cohortTurnoverDuringLiquidityDecay: {
+        ...policy.cohortTurnoverDuringLiquidityDecay,
+        enabled: false,
+      },
+    };
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: scenario.holders,
+      concentrationSnapshots: scenario.concentrations,
+      liquiditySnapshots: scenario.liquidities,
+    }, disabledPolicy, new Date(baseTime).toISOString());
+
+    expect(report.cohortTurnover.departedWalletCount?.value).toBe(5);
+    expect(report.concentrationDrift.status).toBe("UNAVAILABLE");
+    expect(report.concentrationDrift.breached).toBe(false);
+    expect(report.concentrationDrift.reason).toBeNull();
+    expect(report.verdict).toBe("WATCH");
+  });
+
+  it("does not apply the turnover rule when the latest cohort data is missing", () => {
+    const scenario = makeRecordedTurnoverInput(false);
+    const report = evaluateRisk({
+      tokenAddress,
+      holderSnapshots: scenario.holders,
+      concentrationSnapshots: scenario.concentrations,
+      liquiditySnapshots: scenario.liquidities,
+    }, policy, new Date(baseTime).toISOString());
+
+    expect(report.cohortTurnover.departedWalletCount).toBeNull();
+    expect(report.concentrationDrift.status).toBe("UNAVAILABLE");
+    expect(report.concentrationDrift.breached).toBe(false);
+    expect(report.concentrationDrift.reason).toBeNull();
+    expect(report.verdict).toBe("WATCH");
+  });
+
   it("computes liquidity decay only across snapshots for the latest pinned pool and evidences its address", () => {
     const series = syntheticInput();
     const pools = ["pool-a", "pool-b", "pool-a", "pool-b", "pool-b"];
@@ -402,5 +571,16 @@ describe("deterministic risk engine", () => {
       ...policy,
       weights: { holderTrend: 50, concentrationDrift: 30, liquidityDecay: 30 },
     })).toThrow("weights must sum to 100");
+  });
+
+  it("defaults the cohort-turnover threshold to five departed wallets", () => {
+    const parsed = parseRiskPolicy({
+      ...policy,
+      cohortTurnoverDuringLiquidityDecay: undefined,
+    });
+    expect(parsed.cohortTurnoverDuringLiquidityDecay).toEqual({
+      enabled: true,
+      minimumDepartedWallets: 5,
+    });
   });
 });

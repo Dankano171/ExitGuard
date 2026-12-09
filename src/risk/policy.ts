@@ -21,6 +21,10 @@ const policySchema = z.object({
     (weights) => weights.holderTrend + weights.concentrationDrift + weights.liquidityDecay === 100,
     "Risk factor weights must sum to 100",
   ),
+  cohortTurnoverDuringLiquidityDecay: z.object({
+    enabled: z.boolean().default(true),
+    minimumDepartedWallets: z.number().int().positive().default(5),
+  }).default({ enabled: true, minimumDepartedWallets: 5 }),
   excludedLabelTerms: z.array(z.string().min(1)),
 });
 

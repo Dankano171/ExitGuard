@@ -82,7 +82,7 @@ ExitGuard reads real CoinGecko onchain responses from fixtures and live requests
 | `GET /onchain/wallets/{address}/balances?networks=solana` | Read-only wallet-balance research | Analyst or above according to the reference; live HTTP 200 verified |
 | `GET /onchain/pools/megafilter?...` | Candidate discovery pool filtering | HTTP 200 live verified; candidate command uses at most 13 requests |
 
-The normal live check makes five HTTP requests. `npm run poll:once` makes holders-chart, top-holders, and pinned-pool-detail requests for each mint, plus first-sight pool discovery if no pool address is stored. The Actions poll-and-deploy workflow targets a 30-minute cron cadence and supports manual dispatch; GitHub scheduled events are best-effort and may be delayed or skipped. It exports and deploys in the same workflow run, caps polling at 100 requests per run and 500,000 requests per UTC month, and records the last poll outcome in the dashboard. CoinGecko REST credit costs were not verified, so request counts are a conservative operational budget rather than confirmed account credit debits. Candidate discovery is capped below 15 requests.
+The normal live check makes five HTTP requests. `npm run poll:once` makes holders-chart, top-holders, and pinned-pool-detail requests for each mint, plus first-sight pool discovery if no pool address is stored. The primary poll trigger is an external cron dispatching the workflow every 30 minutes at :07 and :37; GitHub's hourly schedule at :17 is a fallback. Manual dispatch is also supported, and GitHub scheduled events are best-effort and may be delayed or skipped. The workflow exports and deploys in the same run, caps polling at 100 requests per run and 20,000 requests globally, and records the last poll outcome in the dashboard. CoinGecko REST credit costs were not verified, so request counts are a conservative operational budget rather than confirmed account credit debits. Candidate discovery is capped below 15 requests.
 
 The WebSocket OnchainOHLCV script and stream fields are honest partial/unverified status: live attempts received updates but did not complete three-update verification, and the polling/data engine does not use WebSocket data.
 
@@ -126,6 +126,8 @@ The deterministic factors and thresholds are configured in `config/policy.json`:
 | Holder decline 72h | `-20%` | 72h holder history |
 | Top-10 concentration drift | `+5` percentage points | 24h, at least 2 comparable snapshots |
 | Pinned-pool reserve decay | `-20%` | 24h, at least 2 pinned-pool snapshots |
+
+When pinned-pool reserve decay is already breached, at least 5 departed wallets between comparable top-10 cohorts make concentration AVAILABLE and BREACHED with reason `cohort turnover during liquidity decay`. The threshold defaults to 5 and is configurable or can be disabled in `config/policy.json`. The report also evidences departed-wallet count and the supply shares held by new entrants and departed wallets; this rule does not alter the exact-cohort comparison used for concentration drift.
 
 Weights are 40/30/30 for holder/concentration/liquidity. A factor with insufficient or non-comparable history is UNAVAILABLE and cannot force INSUFFICIENT_DATA by itself. At least two factors must be available. Two or more available breaches produce EXIT, exactly one produces WATCH, and no breaches produce SAFE. Fewer than two available factors produce INSUFFICIENT_DATA. Price alone never contributes.
 
