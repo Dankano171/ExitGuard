@@ -160,7 +160,7 @@ CoinGecko REST / onchain endpoints
   Jupiter + Solana   web/data/*.json
 ```
 
-## What was built since 1 Dec
+## What was built since 5 Dec
 
 - Deterministic cohort-turnover evidence and the configured liquidity-decay interaction, preserving exact-cohort concentration comparisons.
 - Executor previews in the exported dashboard, including sanitized simulation results and dry-run/live-snapshot status.
