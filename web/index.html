@@ -20,12 +20,13 @@
     </header>
 
     <section class="status-bar" aria-label="Export status">
+      <!-- EXPORT_STATUS_START -->
       <div><span class="status-label">LAST EXPORT</span><time id="status-exported" class="mono">Unavailable</time></div>
-      <div><span class="status-label">DATA AGE</span><span id="status-age" class="mono">Unavailable</span></div>
+      <div><span class="status-label">DATA AGE</span><span id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">Unavailable</span></div>
       <div><span class="status-label">TOKENS WATCHED</span><span id="status-tokens" class="mono">0</span></div>
       <div><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono">unknown</span></div>
-      <div id="request-count-wrap" hidden><span class="status-label">CUMULATIVE REQUESTS</span><span id="status-requests" class="mono"></span></div>
-      <span id="stale-flag" class="stale-flag" hidden>STALE</span>
+      <span id="stale-flag" class="badge safe">UNKNOWN</span>
+      <!-- EXPORT_STATUS_END -->
     </section>
 
     <main>

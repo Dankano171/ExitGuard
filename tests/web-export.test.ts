@@ -234,9 +234,10 @@ describe("static web data export", () => {
     await writeFile(pollResultsPath, JSON.stringify([
       { mint, verdict: "INSUFFICIENT_DATA" },
     ]), "utf8");
+    const lastPollAt = new Date(Date.now() - 12 * 60_000).toISOString();
     await writeFile(pollHealthPath, JSON.stringify({
       status: "failure",
-      at: "2026-12-06T17:59:00.000Z",
+      at: lastPollAt,
     }), "utf8");
 
     const evidence = (endpoint: string, fetchedAt: string): EvidenceContext => ({
@@ -376,7 +377,7 @@ describe("static web data export", () => {
     const token = summary.tokens[0]!;
     expect(summary.tokensWatched).toBe(1);
     expect(summary.cumulativeRequests).toBe(321);
-    expect(summary.lastPoll).toEqual({ status: "failure", at: "2026-12-06T17:59:00.000Z" });
+    expect(summary.lastPoll).toEqual({ status: "failure", at: lastPollAt });
     expect(summary.executorPreviews).toHaveLength(1);
     expect(summary.executorPreviews[0]).toMatchObject({
       tokenAddress: mint,
@@ -460,8 +461,18 @@ describe("static web data export", () => {
     assertNoSensitiveFieldNames(summary);
     const html = await readFile(snapshotHtmlPath, "utf8");
     expect(html).toContain("Dfh5&hellip;pump");
-    expect(html).toContain("Last poll: failure at 2026-12-06T17:59:00.000Z");
+    expect(html).toContain(`Last poll: failure at ${lastPollAt}`);
     expect(html).toContain(`datetime="${summary.exportedAt}"`);
+    const staticAgeMinutes = Math.max(
+      0,
+      Math.floor((Date.parse(summary.exportedAt) - Date.parse(summary.lastPoll.at!)) / 60_000),
+    );
+    const staticAge = `${Math.floor(staticAgeMinutes / 60)}h ${staticAgeMinutes % 60}m`;
+    expect(html).toContain(`id="status-exported" class="mono" datetime="${summary.exportedAt}">${summary.exportedAt}</time>`);
+    expect(html).toContain(`id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">${staticAge}</span>`);
+    expect(html).toContain('id="status-tokens" class="mono">1</span>');
+    expect(html).toContain(`id="status-last-poll" class="mono">failure at ${lastPollAt}</span>`);
+    expect(html).toContain('id="stale-flag" class="badge safe">FRESH</span>');
     expect(html).toContain("Factors used");
     expect(html).toContain("Unavailable");
     const labels = [
@@ -471,10 +482,7 @@ describe("static web data export", () => {
     ] as const;
     expect(html).toContain(labels.filter(([, status]) => status === "AVAILABLE").map(([label]) => label).join(", "));
     expect(html).toContain(labels.filter(([, status]) => status === "UNAVAILABLE").map(([label]) => label).join(", ") || "None");
-    const expectedAge = token.dataAgeMinutes === null
-      ? "Unavailable"
-      : `${Math.floor(token.dataAgeMinutes / 60)}h ${token.dataAgeMinutes % 60}m`;
-    expect(html).toContain(`<td>${expectedAge}</td>`);
+    expect(html).toContain(`<td>${staticAge}</td>`);
     expect(token.dataAsOf).toBeTruthy();
     const exportedFiles = await webFiles(join(directory, "web"));
     const exportedText = [
@@ -484,6 +492,48 @@ describe("static web data export", () => {
     expect(exportedText).not.toContain(walletPubkey);
     expect(exportedText).not.toMatch(/jup_test_[A-Za-z0-9]{20,}/);
     expect(exportedText).not.toContain("must not be exported");
+  });
+
+  it("writes a stale export badge when the latest poll is over 90 minutes old", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-stale-"));
+    const snapshotHtmlPath = join(directory, "index.html");
+    const outputDirectory = join(directory, "web", "data");
+    const watchlistPath = join(directory, "watchlist.txt");
+    const lastPollAt = new Date(Date.now() - 90 * 60_000 - 30_000).toISOString();
+    await mkdir(outputDirectory, { recursive: true });
+    await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    await writeFile(join(directory, "poll-health.json"), JSON.stringify({
+      status: "success",
+      at: lastPollAt,
+    }), "utf8");
+    await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
+
+    await exportWebData({
+      watchlistPath,
+      snapshotRoot: join(directory, "snapshots"),
+      pollerStatePath: join(directory, "missing-poller-state.json"),
+      pollResultsPath: join(directory, "missing-poll-results.json"),
+      pollHealthPath: join(directory, "poll-health.json"),
+      simulationPath: join(directory, "missing-live-simulation.json"),
+      simulationsDirectoryPath: join(directory, "missing-simulations"),
+      scenarioDirectory: join(process.cwd(), "scenarios"),
+      outputDirectory,
+      snapshotHtmlPath,
+      policy,
+    });
+
+    const html = await readFile(snapshotHtmlPath, "utf8");
+    const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
+      exportedAt: string;
+      lastPoll: { at: string };
+    };
+    const ageMinutes = Math.floor(
+      (Date.parse(summary.exportedAt) - Date.parse(summary.lastPoll.at)) / 60_000,
+    );
+    const ageText = `${Math.floor(ageMinutes / 60)}h ${ageMinutes % 60}m`;
+    expect(ageMinutes).toBe(90);
+    expect(html).toContain('id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">' + ageText + "</span>");
+    expect(html).toContain('id="stale-flag" class="stale-flag">STALE</span>');
   });
 
   it("keeps all web assets local except explicit attribution links", async () => {

@@ -837,18 +837,26 @@
   }
 
   function refreshAge() {
-    if (!summary?.dataAsOf) {
+    const lastPollAt = summary?.lastPoll?.at;
+    if (!lastPollAt || !Number.isFinite(Date.parse(lastPollAt))) {
       statusAge.textContent = "Unavailable";
-      staleFlag.hidden = true;
+      statusAge.title = "Data age as of export";
+      statusAge.setAttribute("aria-label", "Data age as of export");
+      staleFlag.textContent = "UNKNOWN";
+      staleFlag.className = "badge";
       statusBar.classList.remove("stale");
       return;
     }
-    const ageMs = Math.max(0, Date.now() - Date.parse(summary.dataAsOf));
+    const ageMs = Math.max(0, Date.now() - Date.parse(lastPollAt));
     const hours = Math.floor(ageMs / 3_600_000);
     const minutes = Math.floor((ageMs % 3_600_000) / 60_000);
     statusAge.textContent = `${hours}h ${minutes}m`;
-    staleFlag.hidden = ageMs <= staleAfterMs;
-    statusBar.classList.toggle("stale", !staleFlag.hidden);
+    const stale = ageMs > staleAfterMs;
+    statusAge.title = "Data age since last poll";
+    statusAge.setAttribute("aria-label", "Data age since last poll");
+    staleFlag.textContent = stale ? "STALE" : "FRESH";
+    staleFlag.className = stale ? "stale-flag" : "badge safe";
+    statusBar.classList.toggle("stale", stale);
   }
 
   function showExitEvidence(position) {

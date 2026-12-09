@@ -719,6 +719,49 @@ function formatDataAge(ageMinutes: number | null): string {
   return `${hours}h ${minutes}m`;
 }
 
+function pollAgeMilliseconds(
+  exportedAt: string,
+  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
+): number | null {
+  if (!lastPoll.at) return null;
+  const age = Date.parse(exportedAt) - Date.parse(lastPoll.at);
+  return Number.isFinite(age) ? Math.max(0, age) : null;
+}
+
+function pollAgeMinutes(
+  exportedAt: string,
+  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
+): number | null {
+  const ageMilliseconds = pollAgeMilliseconds(exportedAt, lastPoll);
+  return ageMilliseconds === null ? null : Math.floor(ageMilliseconds / 60_000);
+}
+
+function statusBarContent(
+  exportedAt: string,
+  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
+  tokensWatched: number,
+  cumulativeRequests: number | null,
+): string {
+  const ageMilliseconds = pollAgeMilliseconds(exportedAt, lastPoll);
+  const ageMinutes = pollAgeMinutes(exportedAt, lastPoll);
+  const stale = ageMilliseconds !== null && ageMilliseconds > 90 * 60_000;
+  const exportLabel = escapeHtml(exportedAt);
+  const pollLabel = lastPoll.status === "unknown" || !lastPoll.at
+    ? "unknown"
+    : `${lastPoll.status} at ${escapeHtml(lastPoll.at)}`;
+  const freshness = ageMinutes === null ? "UNKNOWN" : stale ? "STALE" : "FRESH";
+  const freshnessClass = stale ? "stale-flag" : "badge safe";
+  const requestCount = cumulativeRequests === null
+    ? ""
+    : `<div id="request-count-wrap"><span class="status-label">CUMULATIVE REQUESTS</span><span id="status-requests" class="mono">${cumulativeRequests}</span></div>`;
+  return `<div><span class="status-label">LAST EXPORT</span><time id="status-exported" class="mono" datetime="${exportLabel}">${exportLabel}</time></div>
+      <div><span class="status-label">DATA AGE</span><span id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">${escapeHtml(formatDataAge(ageMinutes))}</span></div>
+      <div><span class="status-label">TOKENS WATCHED</span><span id="status-tokens" class="mono">${tokensWatched}</span></div>
+      <div><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono">${pollLabel}</span></div>
+      ${requestCount}
+      <span id="stale-flag" class="${freshnessClass}">${freshness}</span>`;
+}
+
 function snapshotTable(
   tokens: Array<{
     tokenAddress: string;
@@ -733,6 +776,7 @@ function snapshotTable(
   }>,
   exportedAt: string,
   lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
+  dataAgeMinutes: number | null,
 ): string {
   const factorRows = [
     ["Holders", "holderTrend"],
@@ -749,7 +793,7 @@ function snapshotTable(
         .filter(([, key]) => token.factors[key].status === "UNAVAILABLE")
         .map(([label]) => label);
       const address = `${escapeHtml(token.tokenAddress.slice(0, 4))}&hellip;${escapeHtml(token.tokenAddress.slice(-4))}`;
-      const age = escapeHtml(formatDataAge(token.dataAgeMinutes));
+      const age = escapeHtml(formatDataAge(dataAgeMinutes));
       return `<tr>
         <th scope="row" class="snapshot-address">${address}</th>
         <td>${escapeHtml(token.verdict.replaceAll("_", " "))}</td>
@@ -781,16 +825,37 @@ async function writeSnapshotHtml(
   tokens: Parameters<typeof snapshotTable>[0],
   exportedAt: string,
   lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
+  tokensWatched: number,
+  cumulativeRequests: number | null,
 ): Promise<void> {
   const html = await readFile(path, "utf8");
+  const statusStartMarker = "<!-- EXPORT_STATUS_START -->";
+  const statusEndMarker = "<!-- EXPORT_STATUS_END -->";
+  const statusStart = html.indexOf(statusStartMarker);
+  const statusEnd = html.indexOf(statusEndMarker);
   const start = html.indexOf(snapshotStartMarker);
   const end = html.indexOf(snapshotEndMarker);
-  if (start < 0 || end < 0 || end < start || html.indexOf(snapshotStartMarker, start + 1) >= 0) {
-    throw new Error("Web index is missing a unique latest-snapshot marker region");
+  if (
+    statusStart < 0 || statusEnd < 0 || statusEnd < statusStart ||
+    html.indexOf(statusStartMarker, statusStart + 1) >= 0 ||
+    start < 0 || end < 0 || end < start ||
+    html.indexOf(snapshotStartMarker, start + 1) >= 0
+  ) {
+    throw new Error("Web index is missing a unique export status or latest-snapshot marker region");
   }
-  const contentStart = start + snapshotStartMarker.length;
-  const rendered = snapshotTable(tokens, exportedAt, lastPoll);
-  await writeFile(path, `${html.slice(0, contentStart)}\n${rendered}\n${html.slice(end)}`, "utf8");
+  const statusContentStart = statusStart + statusStartMarker.length;
+  const statusContent = statusBarContent(exportedAt, lastPoll, tokensWatched, cumulativeRequests);
+  const withStatus = `${html.slice(0, statusContentStart)}\n${statusContent}\n${html.slice(statusEnd)}`;
+  const adjustedEnd = withStatus.indexOf(snapshotEndMarker);
+  const adjustedStart = withStatus.indexOf(snapshotStartMarker);
+  const contentStart = adjustedStart + snapshotStartMarker.length;
+  const rendered = snapshotTable(
+    tokens,
+    exportedAt,
+    lastPoll,
+    pollAgeMinutes(exportedAt, lastPoll),
+  );
+  await writeFile(path, `${withStatus.slice(0, contentStart)}\n${rendered}\n${withStatus.slice(adjustedEnd)}`, "utf8");
 }
 
 async function readCumulativeRequestCount(path: string): Promise<number | null> {
@@ -1027,6 +1092,8 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       publishedTokens,
       exportedAt,
       lastPoll,
+      uniqueWatchlist.length,
+      cumulativeRequests,
     );
   }
 }
