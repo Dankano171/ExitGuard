@@ -1,6 +1,7 @@
 import "dotenv/config";
 
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { CoinGeckoClient, configFromEnv } from "../src/coingecko/client.js";
 import { findCandidates, parseCandidatesConfig } from "../src/candidates/candidates.js";
 
@@ -51,6 +52,12 @@ async function main(): Promise<void> {
   });
   activeClient = client;
   const result = await findCandidates(client, { config });
+  const cachePath = ".exitguard/candidate-screening.json";
+  await mkdir(dirname(cachePath), { recursive: true });
+  await writeFile(cachePath, `${JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    candidates: result.candidates,
+  }, null, 2)}\n`, "utf8");
 
   console.log("Data provided by CoinGecko / GeckoTerminal.");
   for (const notice of result.notices) {

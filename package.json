@@ -15,6 +15,7 @@
     "guard": "tsx scripts/guard.ts",
     "simulate-live": "tsx scripts/simulate-live.ts",
     "simulate:watchlist": "tsx scripts/simulate-watchlist.ts",
+    "agent:triage": "tsx scripts/agent-triage.ts",
     "quote-test": "tsx scripts/quote-test.ts",
     "verify-report": "tsx scripts/verify-report.ts",
     "export-web": "tsx scripts/export-web.ts",

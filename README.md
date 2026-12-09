@@ -103,6 +103,10 @@ The WebSocket OnchainOHLCV stream fields are only partially verified: live attem
 - The CI watchlist simulation uses public holder wallets, not actual position wallets. It never receives, reads, or requires an agent secret key; `EXECUTE_LIVE=false`, and the step cannot send a transaction. The CI poll run on 2026-12-09 returned PASS simulations for 3 of 4 watched mints; the remaining mint had no simulatable holder.
 - The separate `npm run guard -- <mint>` command is the gated live-send path. A live swap and follow-up memo send are not implied by either simulation command.
 
+### Grounded triage
+
+Run `npm run agent:triage` to produce `docs/triage-report.md` and `docs/triage-report.json` from the watchlist's stored holder, concentration, and liquidity snapshots. It makes no CoinGecko requests, uses fixed templates without an LLM key, and includes only deterministic verdicts and breached-factor figures tied to evidence endpoints and fetch times. The validator checks each figure and endpoint against that mint's stored risk evidence before either report is written; invalid output fails closed. Running `npm run candidates` separately stores its megafilter screening result in `.exitguard/candidate-screening.json`, which triage includes when available. Any LLM credentials are ignored; no rephrasing request is made.
+
 ## Safety model
 
 Live execution is dry-run by default. The executor refuses unless every applicable gate passes:
