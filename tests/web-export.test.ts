@@ -386,6 +386,17 @@ describe("static web data export", () => {
     }
   });
 
+  it("keeps the live quote message and command shrinkable and wrapping", async () => {
+    const css = await readFile(join(process.cwd(), "web", "styles.css"), "utf8");
+
+    expect(css).toContain(".gate-item.live-preview-item { display: block; min-width: 0; }");
+    expect(css).toContain(".live-preview-item .gate-copy { width: 100%; min-width: 0; }");
+    expect(css).toContain(".live-quote-missing p { width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: normal; }");
+    expect(css).toContain(".copy-command { display: block; max-width: 100%; min-width: 0; overflow-x: auto; }");
+    expect(css).toContain(".copy-command code { display: block; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }");
+    expect(css).toContain(".executor-preview-controls > *, .badge-stack > *, .gate-list > * { min-width: 0; }");
+  });
+
   it("includes the dark-theme toggle, live breach UI, replay panels, and terminal copy", async () => {
     const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
     const css = await readFile(join(process.cwd(), "web", "styles.css"), "utf8");
@@ -432,8 +443,8 @@ describe("static web data export", () => {
     expect(html).toContain("DRY-RUN / NO TRANSACTION SENT");
     expect(css).toContain('.preview-mode-button[aria-pressed="true"]');
     expect(css).toContain(".badge[hidden] { display: none; }");
-    expect(css).toContain(".live-preview-item { display: block; min-width: 0; }");
-    expect(css).toContain("white-space: pre-wrap; word-break: break-word;");
+    expect(css).toContain(".gate-item.live-preview-item { display: block; min-width: 0; }");
+    expect(css).toContain(".copy-command code { display: block; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }");
     expect(app).toContain('class="locked-badge">LOCKED</span>');
     expect(app).toContain("SYNTHETIC ENGINE LOG");
     expect(app).toContain("Holders 72h:");
