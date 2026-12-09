@@ -23,6 +23,7 @@ import { prepareExitTransaction } from "./transaction-plan.js";
 
 export interface LiveSimulationResult {
   status: "simulated" | "blocked";
+  riskVerdictInformational: RiskReport["verdict"];
   checks: GateCheck[];
   evidence: Evidence[];
   balanceRaw: string;
@@ -65,6 +66,7 @@ export interface LiveSimulationRecord {
   timestamp: string;
   simulationVerdict: "PASS" | "FAIL";
   liveSendStatus: "ENABLED" | "LOCKED" | "BLOCKED";
+  riskVerdictInformational: RiskReport["verdict"];
   gateResults: Array<{ name: string; passed: boolean }>;
   clampedAmountRaw: string | null;
   clampedUsdValue: number | null;
@@ -82,9 +84,7 @@ export function createLiveSimulationRecord(
   config: Pick<ExecutionConfig, "walletPubkey" | "executeLive">,
   result: LiveSimulationResult,
 ): LiveSimulationRecord {
-  const simulationChecks = result.checks.filter((check) =>
-    check.name !== "live execution enabled"
-  );
+  const simulationChecks = simulationGateChecks(result.checks);
   const simulationPassed = simulationChecks.every((check) => check.passed);
   const outUsdValue = result.quote?.evidence.find((item) =>
     item.jsonPointer === "/outUsdValue"
@@ -95,9 +95,10 @@ export function createLiveSimulationRecord(
     simulationVerdict: simulationPassed ? "PASS" : "FAIL",
     liveSendStatus: !config.executeLive
       ? "LOCKED"
-      : simulationPassed
+      : simulationPassed && result.riskVerdictInformational === "EXIT"
         ? "ENABLED"
         : "BLOCKED",
+    riskVerdictInformational: result.riskVerdictInformational,
     gateResults: simulationChecks.map(({ name, passed }) => ({ name, passed })),
     clampedAmountRaw: result.clampedAmountRaw ?? null,
     clampedUsdValue: result.clampedUsdValue ?? null,
@@ -205,7 +206,7 @@ export async function simulateLiveExit(
   ];
 
   if (balanceRaw <= 0n) {
-    const checks = assessExitGates({
+    const checks = simulationGateChecks(assessExitGates({
       report: options.report,
       mint: options.mint,
       holdsMint: false,
@@ -213,7 +214,7 @@ export async function simulateLiveExit(
       state,
       now: now.getTime(),
       stopFileExists,
-    });
+    }));
     checks.push({
       name: "Solana RPC simulation succeeded with unitsConsumed",
       passed: false,
@@ -222,6 +223,7 @@ export async function simulateLiveExit(
     });
     return {
       status: "blocked",
+      riskVerdictInformational: options.report.verdict,
       checks,
       evidence,
       balanceRaw: balanceRaw.toString(),
@@ -243,18 +245,64 @@ export async function simulateLiveExit(
     tokenPriceUsd,
     tokenDecimals,
   );
-  const clampedBalanceRaw = balanceRaw < maximumAmountRaw
+  let clampedBalanceRaw = balanceRaw < maximumAmountRaw
     ? balanceRaw
     : maximumAmountRaw;
-  if (clampedBalanceRaw <= 0n) {
+  if (clampedBalanceRaw <= 0n || rawAmountExceedsUsdLimit(
+    clampedBalanceRaw,
+    tokenPriceUsd,
+    tokenDecimals,
+    options.config.maxTradeUsd,
+  )) {
     throw new Error("MAX_TRADE_USD is below one raw token unit; simulation stopped");
   }
+
+  const serializedReport = serializeEvidenceReport(options.report, "0.1.0");
+  const evidenceHash = hashReport(serializedReport);
+  const memo = createMemoMessage(
+    "0.1.0",
+    options.mint,
+    options.report.verdict,
+    evidenceHash,
+  );
+  let plan: Awaited<ReturnType<typeof prepareExitTransaction>> | undefined;
+  for (let reduction = 0; reduction <= 5; reduction += 1) {
+    plan = await prepareExitTransaction({
+      mint: options.mint,
+      amountRaw: clampedBalanceRaw.toString(),
+      slippageBps: options.config.maxSlippageBps,
+      userPubkey: options.config.walletPubkey,
+      config: options.config,
+      memo,
+      dependencies: {
+        quote: dependencies.quote,
+        build: dependencies.build,
+      },
+    });
+    const quotedValues = [plan.quote.tradeSizeUsd, plan.built.tradeSizeUsd];
+    if (quotedValues.every((value) =>
+      Number.isFinite(value) && value >= 0 && value <= options.config.maxTradeUsd
+    )) break;
+    if (reduction === 5) {
+      throw new Error("Jupiter quote exceeds MAX_TRADE_USD after five amount reductions");
+    }
+    const reducedAmount = clampedBalanceRaw * 99n / 100n;
+    if (reducedAmount <= 0n || reducedAmount >= clampedBalanceRaw) {
+      throw new Error("Unable to reduce input amount below MAX_TRADE_USD");
+    }
+    clampedBalanceRaw = reducedAmount;
+  }
+  if (!plan) throw new Error("Jupiter quote was not produced");
   const clampedUsdValue = Math.min(
     options.config.maxTradeUsd,
     rawAmountToUsd(clampedBalanceRaw, tokenPriceUsd, tokenDecimals),
   );
-  if (!Number.isFinite(clampedUsdValue) || clampedUsdValue <= 0) {
-    throw new Error("Clamped input amount has an invalid USD value; simulation stopped");
+  if (
+    !Number.isFinite(clampedUsdValue) ||
+    clampedUsdValue <= 0 ||
+    clampedUsdValue > options.config.maxTradeUsd
+  ) {
+    throw new Error("Clamped input amount exceeds MAX_TRADE_USD; simulation stopped");
   }
   evidence.push(evidenceFor({
     endpoint: "internal:simulate-live",
@@ -270,27 +318,6 @@ export async function simulateLiveExit(
     tokenPriceUsd,
     clampedUsdValue,
   }, "/clampedInput"));
-
-  const serializedReport = serializeEvidenceReport(options.report, "0.1.0");
-  const evidenceHash = hashReport(serializedReport);
-  const memo = createMemoMessage(
-    "0.1.0",
-    options.mint,
-    options.report.verdict,
-    evidenceHash,
-  );
-  const plan = await prepareExitTransaction({
-    mint: options.mint,
-    amountRaw: clampedBalanceRaw.toString(),
-    slippageBps: options.config.maxSlippageBps,
-    userPubkey: options.config.walletPubkey,
-    config: options.config,
-    memo,
-    dependencies: {
-      quote: dependencies.quote,
-      build: dependencies.build,
-    },
-  });
   const { quote, built: plannedTransaction } = plan;
   const firstSimulation = await dependencies.simulate(
     plannedTransaction.transaction,
@@ -330,7 +357,7 @@ export async function simulateLiveExit(
   const validUnitsConsumed = typeof simulation.unitsConsumed === "number" &&
     Number.isFinite(simulation.unitsConsumed) && simulation.unitsConsumed > 0;
   const simulationPassed = simulation.error === null && validUnitsConsumed;
-  const checks = assessExitGates({
+  const checks = simulationGateChecks(assessExitGates({
     report: options.report,
     mint: options.mint,
     holdsMint: true,
@@ -341,7 +368,7 @@ export async function simulateLiveExit(
     state,
     now: now.getTime(),
     stopFileExists,
-  });
+  }));
   checks.push({
     name: "compute unit price within configured maximum",
     passed: BigInt(built.computeUnitPriceMicroLamports) <=
@@ -413,10 +440,10 @@ export async function simulateLiveExit(
 
   return {
     status: checks
-      .filter((check) => check.name !== "live execution enabled")
       .every((check) => check.passed)
       ? "simulated"
       : "blocked",
+    riskVerdictInformational: options.report.verdict,
     checks,
     evidence,
     balanceRaw: balanceRaw.toString(),
@@ -442,6 +469,25 @@ function usdToRawAmount(usd: number, priceUsd: number, decimals: number): bigint
 
 function rawAmountToUsd(amountRaw: bigint, priceUsd: number, decimals: number): number {
   return Number(amountRaw) / (10 ** decimals) * priceUsd;
+}
+
+function rawAmountExceedsUsdLimit(
+  amountRaw: bigint,
+  priceUsd: number,
+  decimals: number,
+  maxTradeUsd: number,
+): boolean {
+  const [priceNumerator, priceDenominator] = decimalFraction(priceUsd.toString());
+  const [limitNumerator, limitDenominator] = decimalFraction(maxTradeUsd.toString());
+  return amountRaw * priceNumerator * limitDenominator >
+    limitNumerator * (10n ** BigInt(decimals)) * priceDenominator;
+}
+
+function simulationGateChecks(checks: GateCheck[]): GateCheck[] {
+  return checks.filter((check) =>
+    check.name !== "live execution enabled" &&
+    check.name !== "risk verdict is EXIT"
+  );
 }
 
 function decimalFraction(value: string): [bigint, bigint] {

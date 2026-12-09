@@ -113,6 +113,21 @@ describe("executeExit", () => {
     expect(sendLive).not.toHaveBeenCalled();
   });
 
+  it("still refuses live execution when the risk verdict is not EXIT", async () => {
+    const sendLive = vi.fn();
+    const result = await executeExit(options({
+      report: { ...report, verdict: "WATCH" },
+      config: { ...config, executeLive: true },
+      loadSecret: () => "never-read",
+      sendLive,
+    }));
+
+    expect(result.status).toBe("refused");
+    expect(result.checks.find((check) => check.name === "risk verdict is EXIT")?.passed)
+      .toBe(false);
+    expect(sendLive).not.toHaveBeenCalled();
+  });
+
   it("does not let a valid build impact mask an invalid or excessive order impact", async () => {
     for (const impactPct of [-5, Number.NaN]) {
       const result = await executeExit(options({

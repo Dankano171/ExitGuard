@@ -64,13 +64,16 @@ async function main(): Promise<void> {
 
   console.log(renderCompactReport(checked.report));
   console.log("SIMULATION ONLY: this command never loads a wallet secret, signs, or sends.");
+  console.log(
+    `risk verdict (informational in simulation): ${record.riskVerdictInformational}`,
+  );
+  console.log(
+    "Simulation checks transaction mechanics only. Live send still requires an EXIT verdict.",
+  );
   console.log(`Simulation verdict: ${record.simulationVerdict}`);
   console.log(`Live-send status: ${record.liveSendStatus}`);
+  console.log(`INFO live execution enabled: ${config.executeLive}`);
   for (const check of result.checks) {
-    if (check.name === "live execution enabled") {
-      console.log(`INFO ${check.name}: ${String(check.actual)}`);
-      continue;
-    }
     const status = check.passed ? "PASS" : "FAIL";
     console.log(
       `${status} ${check.name}: ${String(check.actual)} (limit ${String(check.limit)})`,

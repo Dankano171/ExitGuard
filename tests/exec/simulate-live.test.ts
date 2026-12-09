@@ -138,9 +138,9 @@ describe("simulate-live", () => {
     expect(result.checks.find((check) =>
       check.name === "Solana RPC simulation succeeded with unitsConsumed"
     )?.passed).toBe(true);
-    expect(result.checks.find((check) =>
+    expect(result.checks.some((check) =>
       check.name === "live execution enabled"
-    )?.passed).toBe(true);
+    )).toBe(false);
     expect(simulate).toHaveBeenCalledTimes(2);
     expect(simulate.mock.calls[0]?.[1]).toEqual({
       sigVerify: false,
@@ -172,6 +172,7 @@ describe("simulate-live", () => {
       timestamp: "2026-12-08T12:00:00.000Z",
       simulationVerdict: "PASS",
       liveSendStatus: "ENABLED",
+      riskVerdictInformational: "EXIT",
       clampedAmountRaw: "1000000",
       clampedUsdValue: 1,
       unitsConsumed: 110_000,
@@ -181,7 +182,10 @@ describe("simulate-live", () => {
       logLines: ["one", "two", "taker [redacted]", "four", "five"],
       takerAddress: { first4: "1111", last4: "1111" },
     });
-    expect(record.gateResults.length).toBe(result.checks.length - 1);
+    expect(record.gateResults.length).toBe(result.checks.length);
+    expect(record.gateResults.some((check) =>
+      check.name === "risk verdict is EXIT"
+    )).toBe(false);
     expect(JSON.stringify(record)).not.toContain(config.walletPubkey);
 
     const lockedRecord = createLiveSimulationRecord(
@@ -328,6 +332,66 @@ describe("simulate-live", () => {
     expect(result.checks.find((check) =>
       check.name === "trade size within MAX_TRADE_USD"
     )).toMatchObject({ passed: true, actual: 5, limit: 5 });
+  });
+
+  it("floors the input then reduces it when the quoted USD value is 5.002797", async () => {
+    const cappedAmountRaw = "10000000";
+    const connection = new Connection(config.rpcUrl);
+    vi.spyOn(connection, "simulateTransaction").mockResolvedValue({
+      context: { slot: 1 },
+      value: { err: null, logs: [], accounts: null, unitsConsumed: 100_000, returnData: null },
+    });
+    const amounts: string[] = [];
+    const quoteFetch = vi.fn<typeof fetch>(async (input) => {
+      const requestUrl = new URL(input.toString());
+      const amount = requestUrl.searchParams.get("amount") ?? "";
+      amounts.push(amount);
+      return Response.json({
+        ...(quoteFixture as Record<string, unknown>),
+        inAmount: amount,
+        outAmount: amount === cappedAmountRaw ? "5002797" : "4950000",
+        outUsdValue: amount === cappedAmountRaw ? 5.002797 : 4.95,
+      });
+    });
+    const buildFetch = vi.fn<typeof fetch>(async (input) => {
+      const requestUrl = new URL(input.toString());
+      const amount = requestUrl.searchParams.get("amount") ?? "";
+      return Response.json({
+        ...(buildFixture as Record<string, unknown>),
+        inAmount: amount,
+        outAmount: amount === cappedAmountRaw ? "5002797" : "4950000",
+      });
+    });
+    const result = await simulateLiveExit({
+      mint,
+      report: { ...reportWithPrice(0.5), verdict: "WATCH" },
+      config,
+      connection,
+      state: { trades: [] },
+      dependencies: {
+        readBalance: async () => 20_000_000n,
+        readTokenDecimals: async () => 6,
+        quote: (token, amount, slippage, executionConfig) =>
+          quoteExit(token, amount, slippage, executionConfig, quoteFetch),
+        build: (exitQuote, wallet, executionConfig, _fetch, buildOptions) =>
+          buildExitTx(exitQuote, wallet, executionConfig, buildFetch, buildOptions),
+      },
+    });
+    const record = createLiveSimulationRecord(
+      mint,
+      "2026-12-08T12:00:00.000Z",
+      config,
+      result,
+    );
+
+    expect(amounts).toEqual(["10000000", "9900000"]);
+    expect(result.quote?.tradeSizeUsd).toBe(4.95);
+    expect(result.clampedAmountRaw).toBe("9900000");
+    expect(result.clampedUsdValue).toBeLessThanOrEqual(config.maxTradeUsd);
+    expect(record.riskVerdictInformational).toBe("WATCH");
+    expect(record.simulationVerdict).toBe("PASS");
+    expect(record.liveSendStatus).toBe("BLOCKED");
+    expect(result.checks.some((check) => check.name === "risk verdict is EXIT")).toBe(false);
   });
 
   it("fails closed when the CoinGecko token price is missing", async () => {

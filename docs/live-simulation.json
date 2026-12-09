@@ -1,20 +1,17 @@
 {
   "mint": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
-  "timestamp": "2026-12-09T00:49:34.769Z",
-  "simulationVerdict": "FAIL",
+  "timestamp": "2026-12-09T00:56:14.434Z",
+  "simulationVerdict": "PASS",
   "liveSendStatus": "LOCKED",
+  "riskVerdictInformational": "INSUFFICIENT_DATA",
   "gateResults": [
-    {
-      "name": "risk verdict is EXIT",
-      "passed": false
-    },
     {
       "name": "wallet holds mint",
       "passed": true
     },
     {
       "name": "trade size within MAX_TRADE_USD",
-      "passed": false
+      "passed": true
     },
     {
       "name": "price impact within MAX_IMPACT_PCT",
@@ -45,12 +42,12 @@
       "passed": true
     }
   ],
-  "clampedAmountRaw": "10273551519",
-  "clampedUsdValue": 4.999999999536996,
-  "unitsConsumed": 113314,
-  "serializedByteLength": 992,
-  "outUsdValue": 4.99782403579441,
-  "priceImpactPct": "0.0018966687248278802362809164",
+  "clampedAmountRaw": "10180014511",
+  "clampedUsdValue": 4.949999999369182,
+  "unitsConsumed": 135554,
+  "serializedByteLength": 965,
+  "outUsdValue": 4.9438521992609274,
+  "priceImpactPct": "0.0038893298910722896146569597",
   "logLines": [
     "Program ComputeBudget111111111111111111111111111111 invoke [1]",
     "Program ComputeBudget111111111111111111111111111111 success",
