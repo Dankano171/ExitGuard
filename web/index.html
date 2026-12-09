@@ -49,35 +49,7 @@
       <div class="snapshot-table-wrap">
         <table class="snapshot-table">
           <thead><tr><th scope="col">Mint</th><th scope="col">Verdict</th><th scope="col">Factors used</th><th scope="col">Unavailable</th><th scope="col">Last export</th><th scope="col">Data age</th></tr></thead>
-          <tbody><tr>
-        <th scope="row" class="snapshot-address">DoGE&hellip;fm7R</th>
-        <td>INSUFFICIENT DATA</td>
-        <td>Holders</td>
-        <td>Concentration, Liquidity</td>
-        <td><time datetime="2026-12-08T23:15:43.090Z">2026-12-08T23:15:43.090Z</time></td>
-        <td>65h 49m</td>
-      </tr><tr>
-        <th scope="row" class="snapshot-address">Bn9o&hellip;68T8</th>
-        <td>INSUFFICIENT DATA</td>
-        <td>Holders</td>
-        <td>Concentration, Liquidity</td>
-        <td><time datetime="2026-12-08T23:15:43.090Z">2026-12-08T23:15:43.090Z</time></td>
-        <td>65h 49m</td>
-      </tr><tr>
-        <th scope="row" class="snapshot-address">PgFt&hellip;pump</th>
-        <td>INSUFFICIENT DATA</td>
-        <td>Holders</td>
-        <td>Concentration, Liquidity</td>
-        <td><time datetime="2026-12-08T23:15:43.090Z">2026-12-08T23:15:43.090Z</time></td>
-        <td>65h 49m</td>
-      </tr><tr>
-        <th scope="row" class="snapshot-address">Dfh5&hellip;pump</th>
-        <td>INSUFFICIENT DATA</td>
-        <td>Holders</td>
-        <td>Concentration, Liquidity</td>
-        <td><time datetime="2026-12-08T23:15:43.090Z">2026-12-08T23:15:43.090Z</time></td>
-        <td>65h 49m</td>
-      </tr></tbody>
+          <tbody><tr><td colspan="6">No watched mints.</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -113,9 +85,19 @@
       <section aria-labelledby="executor-title" class="section">
         <div class="section-heading">
           <div><p class="eyebrow">NO TRANSACTION SENT</p><h2 id="executor-title">Executor preview</h2></div>
-          <div class="badge-stack"><span class="badge synthetic">SYNTHETIC</span><span class="badge dry-run">DRY-RUN</span></div>
+          <div class="badge-stack">
+            <span id="executor-live-badge" class="badge live-snapshot">LIVE SNAPSHOT</span>
+            <span id="executor-synthetic-badge" class="badge synthetic" hidden>SYNTHETIC</span>
+            <span class="badge dry-run">DRY-RUN / NO TRANSACTION SENT</span>
+          </div>
         </div>
-        <p class="section-copy">A mocked quote is checked against the safety gates for the selected replay point. Every displayed amount and gate result is SYNTHETIC; live execution remains locked.</p>
+        <div class="executor-preview-controls" role="group" aria-label="Executor preview mode">
+          <button type="button" class="preview-mode-button active" data-preview-mode="live-watchlist" aria-pressed="true">Live watchlist</button>
+          <button type="button" class="preview-mode-button" data-preview-mode="synthetic-replay" aria-pressed="false">Synthetic replay</button>
+          <label id="executor-mint-label" for="executor-mint-select">Watched mint</label>
+          <select id="executor-mint-select" aria-label="Select watched mint"></select>
+        </div>
+        <p id="executor-preview-copy" class="section-copy">Simulation against a public holder wallet, not a real position. No transaction is sent.</p>
         <ul id="gate-list" class="gate-list"></ul>
         <details class="dry-run-terminal">
           <summary>Dry-run gate trace (SYNTHETIC) – tap to expand</summary>

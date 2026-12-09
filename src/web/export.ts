@@ -377,8 +377,87 @@ export interface WebExportOptions {
   pollHealthPath?: string;
   pollerStatePath?: string;
   pollResultsPath?: string;
+  simulationPath?: string;
   policy: RiskPolicy;
   evaluatedAt?: string;
+}
+
+interface ExecutorSimulationPreview {
+  timestamp: string;
+  ageMinutes: number;
+  simulationVerdict: "PASS" | "FAIL";
+  liveSendStatus: "ENABLED" | "LOCKED" | "BLOCKED";
+  riskVerdictInformational: string;
+}
+
+interface ExecutorPreview {
+  tokenAddress: string;
+  snapshotEvaluation: { timestamp: string; verdict: string };
+  simulation: ExecutorSimulationPreview | null;
+}
+
+async function readExecutorSimulation(
+  path: string,
+): Promise<{ mint: string; timestamp: string; simulationVerdict: "PASS" | "FAIL"; liveSendStatus: "ENABLED" | "LOCKED" | "BLOCKED"; riskVerdictInformational: string } | null> {
+  let contents: string;
+  try {
+    contents = await readFile(path, "utf8");
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+  const parsed: unknown = JSON.parse(contents);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("Live simulation summary has an invalid shape");
+  }
+  const value = parsed as Record<string, unknown>;
+  if (
+    typeof value.mint !== "string" ||
+    typeof value.timestamp !== "string" ||
+    !Number.isFinite(Date.parse(value.timestamp)) ||
+    (value.simulationVerdict !== "PASS" && value.simulationVerdict !== "FAIL") ||
+    (value.liveSendStatus !== "ENABLED" &&
+      value.liveSendStatus !== "LOCKED" &&
+      value.liveSendStatus !== "BLOCKED") ||
+    typeof value.riskVerdictInformational !== "string"
+  ) {
+    throw new Error("Live simulation summary is missing required preview fields");
+  }
+  return {
+    mint: value.mint,
+    timestamp: value.timestamp,
+    simulationVerdict: value.simulationVerdict,
+    liveSendStatus: value.liveSendStatus,
+    riskVerdictInformational: value.riskVerdictInformational,
+  };
+}
+
+function projectExecutorPreview(
+  tokenAddress: string,
+  evaluatedAt: string,
+  verdict: string,
+  simulation: Awaited<ReturnType<typeof readExecutorSimulation>>,
+  exportedAt: string,
+): ExecutorPreview {
+  const matchingSimulation = simulation?.mint === tokenAddress
+    ? {
+      timestamp: simulation.timestamp,
+      ageMinutes: Math.max(
+        0,
+        Math.floor((Date.parse(exportedAt) - Date.parse(simulation.timestamp)) / 60_000),
+      ),
+      simulationVerdict: simulation.simulationVerdict,
+      liveSendStatus: simulation.liveSendStatus,
+      riskVerdictInformational: simulation.riskVerdictInformational,
+    }
+    : null;
+  return {
+    tokenAddress,
+    snapshotEvaluation: { timestamp: evaluatedAt, verdict },
+    simulation: matchingSimulation,
+  };
 }
 
 const snapshotStartMarker = "<!-- LATEST_SNAPSHOT_START -->";
@@ -554,6 +633,9 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   const snapshotStore = new SnapshotStore(options.snapshotRoot);
   const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
   const exportedAt = new Date().toISOString();
+  const simulation = await readExecutorSimulation(
+    options.simulationPath ?? resolve(process.cwd(), "docs", "live-simulation.json"),
+  );
   const cumulativeRequests = await readCumulativeRequestCount(
     options.pollerStatePath ?? resolve(process.cwd(), ".exitguard", "poller-state.json"),
   );
@@ -562,6 +644,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     options.pollHealthPath,
   );
   const liveTokens = [];
+  const executorPreviews: ExecutorPreview[] = [];
   let latestDataAt: string | null = null;
   let hasAnySnapshot = false;
 
@@ -595,6 +678,13 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       concentrationSnapshots,
       liquiditySnapshots,
     }, options.policy, evaluatedAt);
+    executorPreviews.push(projectExecutorPreview(
+      tokenAddress,
+      report.evaluatedAt,
+      report.verdict,
+      simulation,
+      exportedAt,
+    ));
     const projected = projectReport(report, poolAddresses);
     const dataAsOf = tokenLatest ?? null;
     const dataAgeMinutes = dataAsOf
@@ -627,6 +717,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     tokensWatched: uniqueWatchlist.length,
     lastPoll,
     ...(cumulativeRequests === null ? {} : { cumulativeRequests }),
+    executorPreviews,
     ...(hasAnySnapshot
       ? {
       tokens: publishedTokens,

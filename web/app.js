@@ -26,10 +26,17 @@
   const timelineTarget = document.querySelector("#timeline-list");
   const gateTarget = document.querySelector("#gate-list");
   const dryRunLog = document.querySelector("#dry-run-log");
+  const executorMintSelect = document.querySelector("#executor-mint-select");
+  const executorMintLabel = document.querySelector("#executor-mint-label");
+  const executorPreviewCopy = document.querySelector("#executor-preview-copy");
+  const executorLiveBadge = document.querySelector("#executor-live-badge");
+  const executorSyntheticBadge = document.querySelector("#executor-synthetic-badge");
+  const previewModeButtons = document.querySelectorAll("[data-preview-mode]");
   const playButton = document.querySelector("#play-button");
   const themeToggle = document.querySelector("#theme-toggle");
   const evidenceSets = [];
   let playbackTimer;
+  let executorMode = "live-watchlist";
   const staleAfterMs = 90 * 60 * 1000;
   const concentrationNotComparable =
     "Top-10 holders changed between samples; not comparable, not used in this verdict";
@@ -629,6 +636,7 @@
   }
 
   function renderGates(event) {
+    if (executorMode !== "synthetic-replay") return;
     const gates = syntheticGateResults(event);
     const timestamp = event?.timestamp ?? "synthetic timeline unavailable";
     const failures = gates.filter((gate) => !gate.passed && !gate.locked).map((gate) => gate.label);
@@ -649,6 +657,84 @@
       ...gates.map((gate) => `${gate.passed ? "[PASS]" : "[BLOCK]"} SYNTHETIC · ${gate.label}: ${gate.equation}`),
       "RESULT · live transaction not sent",
     ].join("\n");
+  }
+
+  function formatSimulationAge(minutes) {
+    if (!Number.isFinite(minutes) || minutes < 0) return "age unavailable";
+    const hours = Math.floor(minutes / 60);
+    const remaining = minutes % 60;
+    return `${hours}h ${remaining}m old`;
+  }
+
+  function renderLiveExecutorPreview() {
+    const previews = summary?.executorPreviews ?? [];
+    const preview = previews.find((item) => item.tokenAddress === executorMintSelect.value);
+    executorLiveBadge.hidden = false;
+    executorSyntheticBadge.hidden = true;
+    executorPreviewCopy.textContent =
+      "Simulation checks transaction mechanics only; this preview is simulated against a public holder wallet, not a real position. No transaction is sent.";
+
+    if (!preview) {
+      gateTarget.innerHTML = '<li class="empty-state">No watched mints are available in this export.</li>';
+      dryRunLog.textContent = "LIVE SNAPSHOT · no watched mint preview is available.";
+      return;
+    }
+
+    const address = preview.tokenAddress;
+    const evaluation = preview.snapshotEvaluation;
+    const simulation = preview.simulation;
+    const displayAddress = `${address.slice(0, 4)}…${address.slice(-4)}`;
+    const content = simulation
+      ? `<p>Simulation: <strong>${esc(simulation.simulationVerdict)}</strong> · Live-send status: <strong>${esc(simulation.liveSendStatus)}</strong></p>
+        <p>Simulation timestamp: <time datetime="${esc(simulation.timestamp)}">${esc(simulation.timestamp)}</time> · ${esc(formatSimulationAge(simulation.ageMinutes))}</p>
+        <p>Simulation risk verdict (informational): ${esc(simulation.riskVerdictInformational)}</p>
+        <p class="public-wallet-note">simulated against a public holder wallet, not a real position</p>`
+      : `<p>No live quote cached; run npm run simulate-live -- ${esc(address)}</p>`;
+    gateTarget.innerHTML = `<li class="gate-result-banner locked"><strong>Latest snapshot evaluation: ${esc(evaluation.verdict)}</strong>
+      <span>${esc(displayAddress)} · <time datetime="${esc(evaluation.timestamp)}">${esc(evaluation.timestamp)}</time></span></li>
+      <li class="gate-item live-preview-item"><div class="gate-copy">${content}</div><span class="locked-badge">DRY-RUN</span></li>`;
+    dryRunLog.textContent = simulation
+      ? [
+        "LIVE SNAPSHOT · DRY-RUN / NO TRANSACTION SENT",
+        `Latest snapshot evaluation: ${evaluation.verdict} at ${evaluation.timestamp}`,
+        `Simulation: ${simulation.simulationVerdict}; live-send status: ${simulation.liveSendStatus}`,
+        `Simulation timestamp: ${simulation.timestamp} (${formatSimulationAge(simulation.ageMinutes)})`,
+        "simulated against a public holder wallet, not a real position",
+      ].join("\n")
+      : `LIVE SNAPSHOT · No live quote cached; run npm run simulate-live -- ${address}`;
+  }
+
+  function initializeExecutorPreview() {
+    const previews = summary?.executorPreviews ?? [];
+    executorMintSelect.innerHTML = previews.map((preview) =>
+      `<option value="${esc(preview.tokenAddress)}">${esc(preview.tokenAddress)}</option>`
+    ).join("");
+    const defaultPreview = previews.find((preview) =>
+      preview.snapshotEvaluation.verdict === "EXIT"
+    ) ?? previews[0];
+    if (defaultPreview) executorMintSelect.value = defaultPreview.tokenAddress;
+    executorMintSelect.disabled = previews.length === 0;
+  }
+
+  function setExecutorMode(mode) {
+    executorMode = mode;
+    for (const button of previewModeButtons) {
+      const selected = button.dataset.previewMode === mode;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", selected ? "true" : "false");
+    }
+    const liveWatchlist = mode === "live-watchlist";
+    executorMintSelect.hidden = !liveWatchlist;
+    executorMintLabel.hidden = !liveWatchlist;
+    if (liveWatchlist) {
+      renderLiveExecutorPreview();
+    } else {
+      executorLiveBadge.hidden = true;
+      executorSyntheticBadge.hidden = false;
+      executorPreviewCopy.textContent =
+        "A mocked quote is checked against the safety gates for the selected replay point. Every displayed amount and gate result is SYNTHETIC; live execution remains locked.";
+      renderReplay();
+    }
   }
 
   function renderReplay() {
@@ -759,6 +845,10 @@
     slider.value = "0";
     renderReplay();
   });
+  previewModeButtons.forEach((button) => {
+    button.addEventListener("click", () => setExecutorMode(button.dataset.previewMode));
+  });
+  executorMintSelect.addEventListener("change", renderLiveExecutorPreview);
   slider.addEventListener("input", renderReplay);
   playButton.addEventListener("click", () => {
     if (playbackTimer) {
@@ -786,6 +876,8 @@
   });
 
   renderLive();
+  initializeExecutorPreview();
+  setExecutorMode("live-watchlist");
   renderReplay();
   refreshAge();
   setInterval(refreshAge, 60_000);

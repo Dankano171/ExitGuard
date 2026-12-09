@@ -69,11 +69,22 @@ describe("static web data export", () => {
       message: string;
       lastPoll: { status: string; at: string | null };
       tokens: unknown[];
+      executorPreviews: Array<{
+        tokenAddress: string;
+        snapshotEvaluation: { timestamp: string; verdict: string };
+        simulation: unknown;
+      }>;
     };
     expect(summary.status).toBe("no-live-data");
     expect(summary.tokens).toEqual([]);
     expect(summary.message).toContain("No poll snapshot cache");
     expect(summary.lastPoll).toEqual({ status: "unknown", at: null });
+    expect(summary.executorPreviews).toHaveLength(1);
+    expect(summary.executorPreviews[0]).toMatchObject({
+      tokenAddress: mint,
+      snapshotEvaluation: { verdict: "INSUFFICIENT_DATA" },
+      simulation: null,
+    });
     const html = await readFile(snapshotHtmlPath, "utf8");
     expect(html).toContain("No watched mints.");
     expect(html).not.toContain("Dfh5&hellip;pump");
@@ -148,7 +159,22 @@ describe("static web data export", () => {
     await writeFile(pollerStatePath, JSON.stringify({ requestsUsed: 321, tokens: {} }), "utf8");
     const pollResultsPath = join(directory, "poll-once-results.json");
     const pollHealthPath = join(directory, "poll-health.json");
+    const simulationPath = join(directory, "live-simulation.json");
+    const walletPubkey = "11111111111111111111111111111111";
+    const apiKeyPattern = "jup_test_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
+    await writeFile(simulationPath, JSON.stringify({
+      mint,
+      timestamp: new Date(Date.now() - 30 * 60_000).toISOString(),
+      simulationVerdict: "PASS",
+      liveSendStatus: "LOCKED",
+      riskVerdictInformational: "EXIT",
+      walletPubkey,
+      apiKey: apiKeyPattern,
+      clampedUsdValue: 5,
+      route: "must not be exported",
+      signature: "must not be exported",
+    }), "utf8");
     await writeFile(pollResultsPath, JSON.stringify([
       { mint, verdict: "INSUFFICIENT_DATA" },
     ]), "utf8");
@@ -210,6 +236,7 @@ describe("static web data export", () => {
       pollerStatePath,
       pollResultsPath,
       pollHealthPath,
+      simulationPath,
       scenarioDirectory: join(process.cwd(), "scenarios"),
       outputDirectory,
       snapshotHtmlPath,
@@ -259,11 +286,36 @@ describe("static web data export", () => {
           }>;
         };
       }>;
+      executorPreviews: Array<{
+        tokenAddress: string;
+        snapshotEvaluation: { timestamp: string; verdict: string };
+        simulation: {
+          timestamp: string;
+          ageMinutes: number;
+          simulationVerdict: string;
+          liveSendStatus: string;
+          riskVerdictInformational: string;
+        } | null;
+      }>;
     };
+    const bundledData = await readFile(join(directory, "web", "data.js"), "utf8");
     const token = summary.tokens[0]!;
     expect(summary.tokensWatched).toBe(1);
     expect(summary.cumulativeRequests).toBe(321);
     expect(summary.lastPoll).toEqual({ status: "failure", at: "2026-12-06T17:59:00.000Z" });
+    expect(summary.executorPreviews).toHaveLength(1);
+    expect(summary.executorPreviews[0]).toMatchObject({
+      tokenAddress: mint,
+      snapshotEvaluation: { verdict: token.verdict },
+      simulation: {
+        simulationVerdict: "PASS",
+        liveSendStatus: "LOCKED",
+        riskVerdictInformational: "EXIT",
+      },
+    });
+    expect(summary.executorPreviews[0]!.simulation!.ageMinutes).toBeGreaterThanOrEqual(30);
+    expect(bundledData).toContain('"executorPreviews"');
+    expect(bundledData).toContain('"riskVerdictInformational":"EXIT"');
     expect(token.series.holders.length).toBe(48);
     expect(token.series.liquidity.length).toBeLessThanOrEqual(48);
     expect(token.series.top10Share.length).toBeLessThanOrEqual(48);
@@ -303,6 +355,14 @@ describe("static web data export", () => {
       : `${Math.floor(token.dataAgeMinutes / 60)}h ${token.dataAgeMinutes % 60}m`;
     expect(html).toContain(`<td>${expectedAge}</td>`);
     expect(token.dataAsOf).toBeTruthy();
+    const exportedFiles = await webFiles(join(directory, "web"));
+    const exportedText = [
+      ...await Promise.all(exportedFiles.map((file) => readFile(file, "utf8"))),
+      html,
+    ].join("\n");
+    expect(exportedText).not.toContain(walletPubkey);
+    expect(exportedText).not.toMatch(/jup_test_[A-Za-z0-9]{20,}/);
+    expect(exportedText).not.toContain("must not be exported");
   });
 
   it("keeps all web assets local except explicit attribution links", async () => {
@@ -332,6 +392,9 @@ describe("static web data export", () => {
     const app = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
 
     expect(html).toContain('id="theme-toggle"');
+    expect(html).toContain('data-preview-mode="live-watchlist"');
+    expect(html).toContain('data-preview-mode="synthetic-replay"');
+    expect(html).toContain('id="executor-mint-select"');
     expect(html).toContain("Dry-run gate trace (SYNTHETIC) – tap to expand");
     expect(app).toContain("localStorage.getItem");
     expect(app).toContain("localStorage.setItem");
@@ -349,6 +412,12 @@ describe("static web data export", () => {
     expect(app).toContain(".&nbsp;<a href=\"https://brand.coingecko.com/resources/attribution-guide\"");
     expect(app).toContain("VERDICT: EXECUTION BLOCKED");
     expect(app).toContain("ALL GATES PASSED, LIVE SEND STILL LOCKED");
+    expect(app).toContain("No live quote cached; run npm run simulate-live -- ${esc(address)}");
+    expect(app).toContain('preview.snapshotEvaluation.verdict === "EXIT"');
+    expect(app).toContain('let executorMode = "live-watchlist";');
+    expect(app).toContain("LIVE SNAPSHOT");
+    expect(app).toContain("SYNTHETIC");
+    expect(html).toContain("DRY-RUN / NO TRANSACTION SENT");
     expect(app).toContain('class="locked-badge">LOCKED</span>');
     expect(app).toContain("SYNTHETIC ENGINE LOG");
     expect(app).toContain("Holders 72h:");

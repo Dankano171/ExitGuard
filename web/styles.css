@@ -135,6 +135,14 @@ h3 { margin: .25rem 0; font-size: 1.05rem; }
 .verdict.insufficient_data { color: var(--muted); }
 .badge.synthetic { border-color: var(--watch); color: var(--watch); }
 .badge.dry-run { border-color: var(--safe); color: var(--safe); }
+.badge.live-snapshot { border-color: var(--data); color: var(--data); }
+.executor-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .8rem 0; }
+.executor-preview-controls label { color: var(--muted); font-size: .75rem; }
+.executor-preview-controls select { min-width: min(100%, 20rem); flex: 1 1 16rem; }
+.preview-mode-button.active { border-color: var(--data); background: color-mix(in srgb, var(--data) 14%, var(--surface-raised)); }
+.live-preview-item { grid-template-columns: minmax(0, 1fr) auto; }
+.live-preview-item .gate-copy p { margin: .15rem 0; overflow-wrap: anywhere; }
+.public-wallet-note { color: var(--muted); font-size: .72rem; }
 .bento-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-top: .8rem; }
 .metric-panel { min-width: 0; padding: .75rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface-soft); }
 .metric-heading { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; margin-bottom: .45rem; }
