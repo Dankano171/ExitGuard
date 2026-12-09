@@ -2,7 +2,7 @@ name: CoinGecko poll
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -48,7 +48,7 @@ jobs:
           COINGECKO_BASE_URL: ${{ secrets.COINGECKO_BASE_URL }}
           COINGECKO_KEY_HEADER: ${{ secrets.COINGECKO_KEY_HEADER }}
           COINGECKO_RUN_REQUEST_CAP: "100"
-          COINGECKO_CREDIT_CAP: "500000"
+          COINGECKO_CREDIT_CAP: "20000"
 
       - name: Record poll health
         if: always()

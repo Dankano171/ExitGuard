@@ -16,10 +16,10 @@ describe("poll workflow execution separation", () => {
       new URL("../../.github/workflows/poll.yml", import.meta.url),
       "utf8",
     );
-    expect(workflow).toContain('cron: "7,37 * * * *"');
+    expect(workflow).toContain('cron: "17 * * * *"');
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toContain('COINGECKO_RUN_REQUEST_CAP: "100"');
-    expect(workflow).toContain('COINGECKO_CREDIT_CAP: "500000"');
+    expect(workflow).toContain('COINGECKO_CREDIT_CAP: "20000"');
     expect(workflow).toContain("npm run poll:once");
     expect(workflow).toContain("npm run export-web");
     expect(workflow).toContain("poll-health.json");
