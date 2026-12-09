@@ -62,7 +62,7 @@ describe("static web data export", () => {
       liveSendStatus: "LOCKED",
       riskVerdictInformational: "INSUFFICIENT_DATA",
       gateResults: [{ name: "Solana RPC simulation succeeded with unitsConsumed", passed: false }],
-      clampedAmountRaw: null,
+      clampedAmountRaw: "5000000",
       clampedUsdValue: null,
       unitsConsumed: null,
       serializedByteLength: null,
@@ -80,6 +80,7 @@ describe("static web data export", () => {
       snapshotRoot,
       pollerStatePath: join(directory, "missing-poller-state.json"),
       pollHealthPath: join(directory, "missing-poll-health.json"),
+      simulationPath: join(directory, "missing-live-simulation.json"),
       simulationsDirectoryPath: simulationsDirectory,
       scenarioDirectory,
       outputDirectory,
@@ -102,6 +103,7 @@ describe("static web data export", () => {
           reason: string;
           ageMinutes: number;
           attemptsMade: number;
+          clampedAmountBaseUnits: string;
         } | null;
       }>;
     };
@@ -119,8 +121,10 @@ describe("static web data export", () => {
         reason: "no route",
         ageMinutes: 10,
         attemptsMade: 2,
+        clampedAmountBaseUnits: "5000000",
       },
     });
+    assertNoSensitiveFieldNames(summary);
     const html = await readFile(snapshotHtmlPath, "utf8");
     const liveSummary = await readFile(join(outputDirectory, "live-summary.json"), "utf8");
     const bundledData = await readFile(join(directory, "web", "data.js"), "utf8");
@@ -155,6 +159,8 @@ describe("static web data export", () => {
       snapshotRoot,
       pollerStatePath: join(directory, "missing-poller-state.json"),
       pollHealthPath: join(directory, "missing-poll-health.json"),
+      simulationPath: join(directory, "missing-live-simulation.json"),
+      simulationsDirectoryPath: join(directory, "missing-simulations"),
       scenarioDirectory,
       outputDirectory,
       snapshotHtmlPath,
@@ -218,6 +224,7 @@ describe("static web data export", () => {
       simulationVerdict: "PASS",
       liveSendStatus: "LOCKED",
       riskVerdictInformational: "EXIT",
+      clampedAmountRaw: "5000000",
       walletPubkey,
       apiKey: apiKeyPattern,
       clampedUsdValue: 5,
@@ -286,6 +293,7 @@ describe("static web data export", () => {
       pollResultsPath,
       pollHealthPath,
       simulationPath,
+      simulationsDirectoryPath: join(directory, "missing-simulations"),
       scenarioDirectory: join(process.cwd(), "scenarios"),
       outputDirectory,
       snapshotHtmlPath,
@@ -354,6 +362,7 @@ describe("static web data export", () => {
           simulationVerdict: string;
           liveSendStatus: string;
           riskVerdictInformational: string;
+          clampedAmountBaseUnits: string;
         } | null;
       }>;
     };
@@ -370,6 +379,7 @@ describe("static web data export", () => {
         simulationVerdict: "PASS",
         liveSendStatus: "LOCKED",
         riskVerdictInformational: "EXIT",
+        clampedAmountBaseUnits: "5000000",
       },
     });
     expect(summary.executorPreviews[0]!.simulation!.ageMinutes).toBeGreaterThanOrEqual(30);

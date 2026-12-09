@@ -403,7 +403,7 @@ interface ExecutorSimulationPreview {
   attemptsMade?: number;
   reason?: string | null;
   gateResults?: Array<{ name: string; passed: boolean }>;
-  clampedAmountRaw?: string | null;
+  clampedAmountBaseUnits?: string | null;
   clampedUsdValue?: number | null;
   unitsConsumed?: number | null;
   serializedByteLength?: number | null;
@@ -428,7 +428,7 @@ interface ExecutorSimulationRecord {
   attemptsMade?: number;
   reason?: string | null;
   gateResults?: Array<{ name: string; passed: boolean }>;
-  clampedAmountRaw?: string | null;
+  clampedAmountBaseUnits?: string | null;
   clampedUsdValue?: number | null;
   unitsConsumed?: number | null;
   serializedByteLength?: number | null;
@@ -501,7 +501,7 @@ function parseExecutorSimulation(value: unknown): ExecutorSimulationRecord {
     record.clampedAmountRaw !== undefined &&
     record.clampedAmountRaw !== null &&
     typeof record.clampedAmountRaw !== "string"
-  ) throw new Error("Live simulation summary has invalid clampedAmountRaw");
+  ) throw new Error("Live simulation summary has invalid clamped amount base units");
   if (
     record.priceImpactPct !== undefined &&
     record.priceImpactPct !== null &&
@@ -548,7 +548,7 @@ function parseExecutorSimulation(value: unknown): ExecutorSimulationRecord {
   if (record.reason !== undefined) result.reason = record.reason as string | null;
   if (gateResults !== undefined) result.gateResults = gateResults;
   if (record.clampedAmountRaw !== undefined) {
-    result.clampedAmountRaw = record.clampedAmountRaw as string | null;
+    result.clampedAmountBaseUnits = record.clampedAmountRaw as string | null;
   }
   const clampedUsdValue = finiteNumberOrNull("clampedUsdValue");
   if (clampedUsdValue !== undefined) result.clampedUsdValue = clampedUsdValue;
@@ -625,7 +625,9 @@ function projectExecutorPreview(
       ...(simulation.attemptsMade === undefined ? {} : { attemptsMade: simulation.attemptsMade }),
       ...(simulation.reason === undefined ? {} : { reason: simulation.reason }),
       ...(simulation.gateResults === undefined ? {} : { gateResults: simulation.gateResults }),
-      ...(simulation.clampedAmountRaw === undefined ? {} : { clampedAmountRaw: simulation.clampedAmountRaw }),
+      ...(simulation.clampedAmountBaseUnits === undefined
+        ? {}
+        : { clampedAmountBaseUnits: simulation.clampedAmountBaseUnits }),
       ...(simulation.clampedUsdValue === undefined ? {} : { clampedUsdValue: simulation.clampedUsdValue }),
       ...(simulation.unitsConsumed === undefined ? {} : { unitsConsumed: simulation.unitsConsumed }),
       ...(simulation.serializedByteLength === undefined ? {} : { serializedByteLength: simulation.serializedByteLength }),
