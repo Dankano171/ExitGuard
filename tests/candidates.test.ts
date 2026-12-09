@@ -56,7 +56,11 @@ interface MockOptions {
   chartBody?: unknown;
 }
 
-function createClient(poolEntries: ReturnType<typeof makePool>[], options: MockOptions = {}) {
+function createClient(
+  poolEntries: ReturnType<typeof makePool>[],
+  options: MockOptions = {},
+  maxRequests = 14,
+) {
   const calls: URL[] = [];
   const fetchImpl = vi.fn(async (input: URL | RequestInfo) => {
     const url = new URL(input.toString());
@@ -105,7 +109,7 @@ function createClient(poolEntries: ReturnType<typeof makePool>[], options: MockO
     baseUrl: "https://api.example.test/api/v3",
     apiKey: "test-secret",
     keyHeader: "x-test-key",
-    maxRequests: 14,
+    maxRequests,
     maxRetries: 0,
     fetchImpl: fetchImpl as typeof fetch,
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
@@ -219,6 +223,7 @@ describe("candidate discovery", () => {
     const fixtureConfig = configWith({
       maximumVolume24hUsd: 50_000_000,
       maximumPoolAgeDays: 800,
+      maxCandidates: 6,
       denylist: { categorySubstrings: [], symbolExact: [], symbolSubstrings: [], nameSubstrings: [] },
     });
 
@@ -261,8 +266,21 @@ describe("candidate discovery", () => {
 
     const result = await findCandidates(client, { now, config: configWith({ maxCandidates: 6 }) });
 
-    expect(result.requestsMaximum).toBe(14);
+    expect(result.requestsMaximum).toBe(33);
     expect(result.requestsUsed).toBe(13);
     expect(result.requestsUsed).toBeLessThan(15);
+  });
+
+  it("screens up to sixteen candidates within the measured 33-call ceiling", async () => {
+    const entries = Array.from({ length: 20 }, (_, index) => makePool(index));
+    const { client } = createClient(entries, {}, 33);
+    const result = await findCandidates(client, {
+      now,
+      config: configWith({ maxCandidates: 16 }),
+    });
+
+    expect(result.candidates).toHaveLength(16);
+    expect(result.requestsUsed).toBe(33);
+    expect(result.requestsMaximum).toBe(33);
   });
 });

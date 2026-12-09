@@ -8,7 +8,7 @@
   "minimumHolderCount": 1000,
   "maximumHolderCount": 150000,
   "minimumHolderHistoryDays": 6,
-  "maxCandidates": 6,
+  "maxCandidates": 16,
   "denylist": {
     "categorySubstrings": [
       "stablecoin",

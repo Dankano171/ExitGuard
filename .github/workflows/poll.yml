@@ -47,7 +47,7 @@ jobs:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
           COINGECKO_BASE_URL: ${{ secrets.COINGECKO_BASE_URL }}
           COINGECKO_KEY_HEADER: ${{ secrets.COINGECKO_KEY_HEADER }}
-          COINGECKO_RUN_REQUEST_CAP: "100"
+          COINGECKO_RUN_REQUEST_CAP: "133"
           COINGECKO_CREDIT_CAP: "20000"
 
       - name: Record poll health

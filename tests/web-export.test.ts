@@ -108,7 +108,7 @@ describe("static web data export", () => {
       }>;
     };
     expect(summary.status).toBe("no-live-data");
-    expect(summary.tokens).toEqual([]);
+    expect(summary.tokens).toHaveLength(1);
     expect(summary.message).toContain("No poll snapshot cache");
     expect(summary.lastPoll).toEqual({ status: "unknown", at: null });
     expect(summary.executorPreviews).toHaveLength(1);
@@ -131,8 +131,7 @@ describe("static web data export", () => {
     const exportedPreview = JSON.parse(liveSummary) as {
       executorPreviews: Array<{ simulation: { logLines: string[] } }>;
     };
-    expect(html).toContain("No watched mints.");
-    expect(html).not.toContain("Dfh5&hellip;pump");
+    expect(html).toContain("Dfh5&hellip;pump");
     expect(liveSummary).not.toContain(takerWallet);
     expect(liveSummary).not.toContain(apiKeyPattern);
     expect(bundledData).not.toContain(takerWallet);
@@ -180,9 +179,8 @@ describe("static web data export", () => {
 
     expect(summary).toHaveProperty("tokens");
     expect(summary).toHaveProperty("exportedAt");
-    expect((summary as { tokens: unknown[] }).tokens).toEqual([]);
-    expect(html).toContain("No watched mints.");
-    expect(html).not.toContain("Dfh5&hellip;pump");
+    expect((summary as { tokens: unknown[] }).tokens).toHaveLength(1);
+    expect(html).toContain("Dfh5&hellip;pump");
     expect(slowRug).toHaveProperty("label", "SYNTHETIC");
     expect(priceCrash).toHaveProperty("label", "SYNTHETIC");
     expect(replayTimeline.length).toBeGreaterThan(0);
@@ -245,6 +243,7 @@ describe("static web data export", () => {
       paramsWithoutKey: { days: "7" },
       fetchedAt,
     });
+
     for (let hours = -80; hours <= 0; hours += 1) {
       const timestamp = new Date(latest + hours * 3_600_000).toISOString();
       const holderEvidence = evidence(
@@ -494,6 +493,83 @@ describe("static web data export", () => {
     expect(exportedText).not.toContain("must not be exported");
   });
 
+  it("exports every tracked mint and keeps all factors unavailable before 24 tracked hours", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-universe-"));
+    const snapshotRoot = join(directory, "snapshots");
+    const outputDirectory = join(directory, "web", "data");
+    const snapshotHtmlPath = join(directory, "index.html");
+    const watchlistPath = join(directory, "watchlist.txt");
+    const trackedUniversePath = join(directory, "tracked-universe.json");
+    const store = new SnapshotStore(snapshotRoot);
+    const latest = Date.now() - 60 * 60_000;
+    const trackingSince = new Date(latest - 12 * 60 * 60_000).toISOString();
+    const candidateMint = "Bn9oW3GVKQdgNJG5w5P53dbuZfUtAehwFAniZYry68T8";
+    await mkdir(outputDirectory, { recursive: true });
+    await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    await writeFile(trackedUniversePath, JSON.stringify({
+      updatedAt: new Date(latest).toISOString(),
+      trackedMints: [
+        { mintAddress: mint, source: "watchlist", trackingSince },
+        {
+          mintAddress: candidateMint,
+          source: "megafilter",
+          trackingSince: new Date(latest - 2 * 60 * 60_000).toISOString(),
+        },
+      ],
+    }), "utf8");
+    await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
+
+    for (const hours of [-72, -12, 0]) {
+      const timestamp = new Date(latest + hours * 60 * 60_000).toISOString();
+      const context: EvidenceContext = {
+        endpoint: `/onchain/networks/solana/tokens/${mint}/holders_chart`,
+        paramsWithoutKey: { days: "7" },
+        fetchedAt: timestamp,
+      };
+      await store.appendHolderHistory(mint, [{
+        ts: evidenced(timestamp, context, timestamp, `/chart/${hours}/0`),
+        holderCount: evidenced(20_000 + hours, context, 20_000 + hours, `/chart/${hours}/1`),
+      }]);
+    }
+
+    await exportWebData({
+      watchlistPath,
+      trackedUniversePath,
+      snapshotRoot,
+      pollerStatePath: join(directory, "missing-poller-state.json"),
+      pollHealthPath: join(directory, "missing-poll-health.json"),
+      simulationPath: join(directory, "missing-live-simulation.json"),
+      simulationsDirectoryPath: join(directory, "missing-simulations"),
+      scenarioDirectory: join(process.cwd(), "scenarios"),
+      outputDirectory,
+      snapshotHtmlPath,
+      policy,
+      evaluatedAt: new Date(latest).toISOString(),
+    });
+
+    const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
+      tokensWatched: number;
+      tokens: Array<{
+        tokenAddress: string;
+        trackingSince: string;
+        verdict: string;
+        factors: Record<string, { status: string }>;
+        factorSeriesStats: Record<string, { sampleCount: number }>;
+      }>;
+    };
+    const html = await readFile(snapshotHtmlPath, "utf8");
+    expect(summary.tokensWatched).toBe(2);
+    expect(summary.tokens.map((token) => token.tokenAddress)).toEqual([mint, candidateMint]);
+    expect(summary.tokens[0]?.trackingSince).toBe(trackingSince);
+    expect(summary.tokens.every((token) =>
+      token.verdict === "INSUFFICIENT_DATA" &&
+      Object.values(token.factors).every((factor) => factor.status === "UNAVAILABLE")
+    )).toBe(true);
+    expect(summary.tokens[0]?.factorSeriesStats.holderTrend?.sampleCount).toBeGreaterThan(0);
+    expect(summary.tokens[1]?.factorSeriesStats.holderTrend?.sampleCount).toBe(0);
+    expect(html).toContain("Bn9o&hellip;68T8");
+  });
+
   it("writes a stale export badge when the latest poll is over 90 minutes old", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-stale-"));
     const snapshotHtmlPath = join(directory, "index.html");
@@ -602,9 +678,7 @@ describe("static web data export", () => {
     expect(app).toContain("ALL GATES PASSED, LIVE SEND STILL LOCKED");
     expect(app).toContain("No live quote cached for ${esc(address.slice(0, 6))}…${esc(address.slice(-4))}.");
     expect(app).toContain("npm run simulate-live -- ${address}");
-    expect(app).toContain('preview.snapshotEvaluation.verdict === "EXIT"');
-    expect(app).toContain('preview.snapshotEvaluation.verdict === "WATCH"');
-    expect(app).toContain(') ?? previews.find((preview) =>');
+    expect(app).toContain("portfolio.defaultExecutorPreview(previews)");
     expect(app).toContain('let executorMode = "live-watchlist";');
     expect(app).toContain("Array.isArray(summary?.executorPreviews)");
     expect(app).toContain("Live previews unavailable until the next poll export");

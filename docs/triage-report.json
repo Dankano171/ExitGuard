@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-12-09T07:14:56.935Z",
+  "mints": [
+    {
+      "mint": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
+      "evaluatedAt": "2026-12-09T07:14:56.935Z",
+      "verdict": "INSUFFICIENT_DATA",
+      "factors": {
+        "holderTrend": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "concentrationDrift": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "liquidityDecay": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        }
+      },
+      "breachedFactors": [],
+      "figures": [],
+      "candidateScreening": {
+        "status": "NOT_CACHED",
+        "evidence": []
+      }
+    },
+    {
+      "mint": "Bn9oW3GVKQdgNJG5w5P53dbuZfUtAehwFAniZYry68T8",
+      "evaluatedAt": "2026-12-09T07:14:56.935Z",
+      "verdict": "INSUFFICIENT_DATA",
+      "factors": {
+        "holderTrend": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "concentrationDrift": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "liquidityDecay": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        }
+      },
+      "breachedFactors": [],
+      "figures": [],
+      "candidateScreening": {
+        "status": "NOT_CACHED",
+        "evidence": []
+      }
+    },
+    {
+      "mint": "PgFtGGquvnv2zEkjG2N2QPvBTBrafuExGYEqahRpump",
+      "evaluatedAt": "2026-12-09T07:14:56.935Z",
+      "verdict": "INSUFFICIENT_DATA",
+      "factors": {
+        "holderTrend": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "concentrationDrift": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "liquidityDecay": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        }
+      },
+      "breachedFactors": [],
+      "figures": [],
+      "candidateScreening": {
+        "status": "NOT_CACHED",
+        "evidence": []
+      }
+    },
+    {
+      "mint": "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
+      "evaluatedAt": "2026-12-09T07:14:56.935Z",
+      "verdict": "INSUFFICIENT_DATA",
+      "factors": {
+        "holderTrend": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "concentrationDrift": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        },
+        "liquidityDecay": {
+          "status": "UNAVAILABLE",
+          "breached": false
+        }
+      },
+      "breachedFactors": [],
+      "figures": [],
+      "candidateScreening": {
+        "status": "NOT_CACHED",
+        "evidence": []
+      }
+    }
+  ]
+}

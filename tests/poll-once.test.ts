@@ -99,6 +99,7 @@ describe("runPollOnce", () => {
     expect(result.report.verdict).toBe("INSUFFICIENT_DATA");
     expect(result.errors).toEqual([]);
     expect(client.requestsMade).toBe(5);
+    expect(result.requestsUsed).toBe(5);
     expect((await snapshotStore.readHolderHistory(mint)).length).toBe(404);
     const topPools = JSON.parse(
       await readFile(new URL("../fixtures/top-pools.json", import.meta.url), "utf8"),
@@ -108,6 +109,29 @@ describe("runPollOnce", () => {
     )[0]!.attributes.address;
     expect((await stateStore.read()).tokens[mint]?.poolAddress).toBe(highestReservePool);
     expect((await snapshotStore.readLiquidity(mint))[0]?.poolAddress.value).toBe(highestReservePool);
+  });
+
+  it("reports three requests for an already-pinned mint", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-poll-pinned-count-"));
+    const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
+    const stateStore = new PollerStateStore(join(directory, "poller-state.json"));
+    await stateStore.updateToken(mint, { poolAddress: "pinned-pool" });
+    const { client, paths } = createClient("secret-poll-key");
+
+    const result = await runPollOnce({
+      tokenAddress: mint,
+      client,
+      snapshotStore,
+      stateStore,
+      policy,
+      now: Date.parse("2026-12-06T00:00:00.000Z"),
+    });
+
+    expect(result.requestsUsed).toBe(3);
+    expect(paths.filter((path) => path.endsWith("/holders_chart"))).toHaveLength(1);
+    expect(paths.filter((path) => path.endsWith("/top_holders"))).toHaveLength(1);
+    expect(paths.filter((path) => path.includes("/pools/"))).toHaveLength(1);
+    expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(0);
   });
 
   it("pins the highest-reserve pool at first sight and never follows later top-pool changes", async () => {

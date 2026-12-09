@@ -88,7 +88,7 @@ ExitGuard reads real CoinGecko onchain responses from fixtures and live requests
 | `GET /onchain/wallets/{address}/balances?networks=solana` | Optional read-only wallet-balance research | Analyst or above according to the reference; live HTTP 200 verified |
 | `wss://stream.coingecko.com/v1` (`OnchainOHLCV`) | Optional live pool OHLCV stream probe | Basic or above according to the reference; partial live verification only |
 
-The poll uses holders-chart, top-holders, and pinned-pool-detail requests for each mint, plus top-pool discovery when no pool address is stored. Candidate discovery also calls token-info and holders-chart. `check` additionally requests onchain token price; the probe command can request pool OHLCV and wallet balances. The primary poll trigger is an external cron dispatching the workflow every 30 minutes at :07 and :37; GitHub's hourly schedule at :17 is a fallback. Manual dispatch is also supported. The workflow exports and deploys in the same run, caps polling at 100 requests per run and 20,000 requests globally, and records the last poll outcome in the dashboard. REST credit costs and the exact account plan remain unverified. Candidate discovery is capped below 15 requests.
+Each already-pinned mint uses three CoinGecko requests per poll: holders-chart, top-holders, and pinned-pool details. A first poll also discovers the pinned pool; the recorded fixture counter shows five requests for that case (two pool-list pages plus pool details). The poll refreshes the megafilter candidate screen at most once per 24 hours, using the filters in `config/candidates.json`, and tracks up to 16 additional mints. New candidates remain tracked for at least seven days. The daily screen uses one megafilter call plus at most two calls per candidate (33 maximum). The run cap is 133, sized for 20 first-poll mints at the measured five-call cost plus the 33-call screen; the global cap remains 20,000. The primary poll trigger is an external cron dispatching the workflow every 30 minutes at :07 and :37; GitHub's hourly schedule at :17 is a fallback. Manual dispatch is also supported. The workflow exports and deploys in the same run and records the last poll outcome in the dashboard. REST credit costs and the exact account plan remain unverified. `check` additionally requests onchain token price; the probe command can request pool OHLCV and wallet balances.
 
 Before export, the workflow attempts public-holder transaction simulations using up to eight wallets from each mint's latest stored top-holder snapshot. The step caps itself at 40 Jupiter and 40 RPC calls per run, caches sanitized per-mint results in `.exitguard/simulations/`, and reuses a result for two hours while its risk verdict remains unchanged. It is explicitly dry-run, has no agent wallet credentials, and is configured to continue on failure or timeout so it cannot block export or deployment.
 
@@ -164,19 +164,31 @@ CoinGecko REST / onchain endpoints
   Jupiter + Solana   web/data/*.json
 ```
 
-## What was built since 5 Dec
+## What is built
 
 - Deterministic cohort-turnover evidence and the configured liquidity-decay interaction, preserving exact-cohort concentration comparisons.
 - Executor previews in the exported dashboard, including sanitized simulation results and dry-run/live-snapshot status.
 - Public-holder watchlist simulations using Jupiter and real Solana RPC simulation, with bounded calls and sanitized caching.
+- Up to 16 additional megafilter candidates in the tracked universe, retained for at least seven days and included in the exported dashboard summary.
+- A searchable portfolio builder that selects tracked mints and rolls up verdict counts from static exported data only; judges can try it on the [dashboard](https://dankano171.github.io/ExitGuard/).
 - Poll-health reporting and an external cron dispatch every 30 minutes at :07 and :37, with GitHub's hourly schedule as a fallback.
 - CoinGecko snapshots, deterministic risk evaluation, synthetic replay, and static dashboard export.
+- Grounded triage builds evidence-linked Markdown and JSON reports from stored watchlist snapshots; run `npm run agent:triage` to generate and inspect them.
 
-## Known limitations
+## Verified
 
-- CI verified real Jupiter quote/build and Solana RPC transaction simulation for 3 of 4 watched mints on 2026-12-09. The fourth had no simulatable public holder; other mints, routes, and RPC providers are not thereby verified.
-- No live swap send, evidence-memo send, or final transaction confirmation has been demonstrated.
-- WebSocket OnchainOHLCV is partial: live attempts received updates but did not complete the required three-update verification. It is not used by the risk engine.
+- On 2026-12-09, `npm run lint`, `npm run typecheck`, and `npm test` passed; the suite reported 135 passing tests across 26 test files. The triage tests cover stored-snapshot report generation and rejection of an invented figure.
+- CI poll run on 2026-12-09 produced PASS simulations for 3 of 4 watched mints; the remaining mint had no simulatable public holder.
+
+## Limits and why
+
+- Triage reads stored snapshots only and makes no live CoinGecko requests; without adequate comparable history, risk factors can be unavailable. Concentration drift and pinned-pool liquidity decay require comparable snapshots spanning 24 hours.
+- Newly tracked mints are evaluated only with samples at or after their tracking start. All factors stay UNAVAILABLE and the verdict stays INSUFFICIENT_DATA until enough comparable history is accumulated; this avoids treating pre-tracking chart backfill as observed position history.
+- The per-run cap is based on the measured five-call first-poll path; if a pool requires more than the recorded two discovery pages, the cap can stop polling before all tracked mints finish. Failed requests remain visible as poll errors.
+- The triage command was validated by tests but was not run against the current local snapshot store; generated reports depend on the snapshots available where it is run. Cached candidate screening is optional and appears only if `npm run candidates` has produced its cache.
+- CI simulations use public holder wallets, not actual position wallets. The 2026-12-09 run had no simulatable holder for one mint, and that result does not verify other mints, routes, or RPC providers.
+- No live swap send, evidence-memo send, or final transaction confirmation has been demonstrated; live sends remain gated until explicitly configured and the required EXIT verdict is available.
+- WebSocket OnchainOHLCV is only partially verified: live attempts received updates but did not complete the required three-update verification. The risk engine does not use it.
 - CoinGecko REST credit costs, account-specific rate-limit headers, and the configured account's exact plan are unverified.
 - A confirmed swap followed by a failed memo send, wallet fee balance, and live-send recovery behavior have not been demonstrated.
 

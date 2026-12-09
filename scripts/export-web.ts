@@ -12,6 +12,7 @@ const policy = parseRiskPolicy(JSON.parse(await readFile(policyFile, "utf8")) as
 await exportWebData({
   watchlistPath: fileURLToPath(new URL("watchlist.txt", root)),
   snapshotRoot: fileURLToPath(new URL(".exitguard/snapshots", root)),
+  trackedUniversePath: fileURLToPath(new URL(".exitguard/tracked-universe.json", root)),
   pollerStatePath: fileURLToPath(new URL(".exitguard/poller-state.json", root)),
   pollResultsPath: fileURLToPath(new URL(".exitguard/poll-once-results.json", root)),
   pollHealthPath: fileURLToPath(new URL(".exitguard/poll-health.json", root)),

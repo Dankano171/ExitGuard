@@ -5,23 +5,42 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoinGeckoClient, configFromEnv } from "../src/coingecko/client.js";
+import { findCandidates, parseCandidatesConfig } from "../src/candidates/candidates.js";
+import {
+  buildTrackedUniverse,
+  candidateCacheIsFresh,
+  parseCandidateScreenCache,
+  parseTrackedUniverse,
+  type CandidateScreenCache,
+  type TrackedUniverse,
+} from "../src/candidates/universe.js";
 import { formatPollOnceLine, runPollOnce } from "../src/poller/poll-once.js";
 import { parseRiskPolicy } from "../src/risk/policy.js";
 import { SnapshotStore, validateSolanaAddress } from "../src/store/snapshot-store.js";
 import { PollerStateStore } from "../src/poller/state-store.js";
 
 const POLICY_FILE = fileURLToPath(new URL("../config/policy.json", import.meta.url));
+const CANDIDATES_CONFIG_FILE = fileURLToPath(new URL("../config/candidates.json", import.meta.url));
 const WATCHLIST_FILE = resolve(process.cwd(), "watchlist.txt");
 const RESULTS_FILE = resolve(process.cwd(), ".exitguard", "poll-once-results.json");
-const DEFAULT_RUN_CAP = 100;
+const UNIVERSE_FILE = resolve(process.cwd(), ".exitguard", "tracked-universe.json");
+const CANDIDATE_CACHE_FILE = resolve(process.cwd(), ".exitguard", "candidate-screening.json");
+const DEFAULT_RUN_CAP = 133;
 const DEFAULT_MONTHLY_REQUEST_CAP = 20_000;
 
 interface PollSummaryRow {
   mint: string;
+  trackingSince: string;
   verdict: string;
+  requestsUsed: number;
   holderCoverageHours: number;
   concentrationCoverageHours: number;
   liquidityCoverageHours: number;
+  factorSamples: {
+    holderTrend: number;
+    concentrationDrift: number;
+    liquidityDecay: number;
+  };
 }
 
 function positiveInteger(raw: string | undefined, fallback: number, name: string): number {
@@ -63,8 +82,87 @@ async function writeSummary(rows: PollSummaryRow[]): Promise<void> {
   await rename(temporary, RESULTS_FILE);
 }
 
+async function readJsonIfPresent(path: string): Promise<unknown | null> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as unknown;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function writeJsonAtomically(path: string, value: unknown): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  await rename(temporary, path);
+}
+
+async function loadCandidateScreen(
+  client: CoinGeckoClient,
+  now: number,
+): Promise<{ cache: CandidateScreenCache; refreshed: boolean }> {
+  const stored = await readJsonIfPresent(CANDIDATE_CACHE_FILE);
+  if (stored !== null) {
+    const cache = parseCandidateScreenCache(stored);
+    if (candidateCacheIsFresh(cache, now)) return { cache, refreshed: false };
+  }
+  const config = parseCandidatesConfig(
+    JSON.parse(await readFile(CANDIDATES_CONFIG_FILE, "utf8")) as unknown,
+  );
+  const result = await findCandidates(client, { config, now });
+  const cache = parseCandidateScreenCache({
+    generatedAt: new Date(now).toISOString(),
+    candidates: result.candidates,
+  });
+  await writeJsonAtomically(CANDIDATE_CACHE_FILE, cache);
+  return { cache, refreshed: true };
+}
+
+async function readTrackedUniverse(): Promise<TrackedUniverse | null> {
+  const value = await readJsonIfPresent(UNIVERSE_FILE);
+  return value === null ? null : parseTrackedUniverse(value);
+}
+
+async function inferTrackingStart(
+  mint: string,
+  snapshotStore: SnapshotStore,
+  now: number,
+): Promise<string> {
+  const [holders, concentration, liquidity] = await Promise.all([
+    snapshotStore.readHolderHistory(mint),
+    snapshotStore.readConcentration(mint),
+    snapshotStore.readLiquidity(mint),
+  ]);
+  const fetchedAt = [
+    ...holders.flatMap((snapshot) => snapshot.ts.evidence.map((item) => item.fetchedAt)),
+    ...concentration.flatMap((snapshot) => snapshot.ts.evidence.map((item) => item.fetchedAt)),
+    ...liquidity.flatMap((snapshot) => snapshot.ts.evidence.map((item) => item.fetchedAt)),
+  ].filter((timestamp) => Number.isFinite(Date.parse(timestamp)))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  return fetchedAt[0] ?? new Date(now).toISOString();
+}
+
+function sampleCount<T extends { ts: { value: string } }>(
+  snapshots: T[],
+  now: number,
+  trackingSince: string,
+): number {
+  const start = Date.parse(trackingSince);
+  return snapshots.filter((snapshot) => {
+    const timestamp = Date.parse(snapshot.ts.value);
+    return timestamp >= start && timestamp <= now;
+  }).length;
+}
+
 async function main(): Promise<void> {
-  const tokenAddresses = await loadWatchlist();
+  const now = Date.now();
+  const watchlist = await loadWatchlist();
   const runCap = positiveInteger(process.env.COINGECKO_RUN_REQUEST_CAP, DEFAULT_RUN_CAP, "COINGECKO_RUN_REQUEST_CAP");
   const monthlyRequestCap = positiveInteger(
     process.env.COINGECKO_CREDIT_CAP,
@@ -91,16 +189,42 @@ async function main(): Promise<void> {
     },
   });
 
+  const previousUniverse = await readTrackedUniverse();
+  const candidateScreen = await loadCandidateScreen(client, now);
+  if (candidateScreen.refreshed) {
+    console.log(`Megafilter candidate screen refreshed (${candidateScreen.cache.candidates.length} candidates).`);
+  } else {
+    console.log("Using megafilter candidate screen refreshed within the last 24 hours.");
+  }
+  const previousMints = new Set(previousUniverse?.trackedMints.map((item) => item.mintAddress) ?? []);
+  const pinnedTrackingSince: Record<string, string> = {};
+  await Promise.all(watchlist.filter((mint) => !previousMints.has(mint)).map(async (mint) => {
+    pinnedTrackingSince[mint] = await inferTrackingStart(mint, snapshotStore, now);
+  }));
+  const trackedUniverse = buildTrackedUniverse({
+    watchlist,
+    candidates: candidateScreen.cache.candidates.map((candidate) => candidate.mintAddress),
+    previous: previousUniverse,
+    now,
+    pinnedTrackingSince,
+  });
+  await writeJsonAtomically(UNIVERSE_FILE, trackedUniverse);
+  const tokenAddresses = trackedUniverse.trackedMints.map((item) => item.mintAddress);
+
   console.log("Data provided by CoinGecko / GeckoTerminal.");
   const rows: PollSummaryRow[] = [];
   let failedTokens = 0;
   for (const tokenAddress of tokenAddresses) {
+    const trackedMint = trackedUniverse.trackedMints.find((item) =>
+      item.mintAddress === tokenAddress
+    )!;
     const result = await runPollOnce({
       tokenAddress,
       client,
       snapshotStore,
       stateStore,
       policy,
+      trackingSince: trackedMint.trackingSince,
     });
     for (const error of result.errors) {
       console.error(`${tokenAddress}: ${error}`);
@@ -108,13 +232,32 @@ async function main(): Promise<void> {
     if (result.errors.length > 0) failedTokens += 1;
     const row: PollSummaryRow = {
       mint: tokenAddress,
+      trackingSince: trackedMint.trackingSince,
       verdict: result.report.verdict,
+      requestsUsed: result.requestsUsed,
       holderCoverageHours: result.report.coverage.factors.holderTrend.hours.value,
       concentrationCoverageHours: result.report.coverage.factors.concentrationDrift.hours.value,
       liquidityCoverageHours: result.report.coverage.factors.liquidityDecay.hours.value,
+      factorSamples: {
+        holderTrend: sampleCount(
+          await snapshotStore.readHolderHistory(tokenAddress),
+          now,
+          trackedMint.trackingSince,
+        ),
+        concentrationDrift: sampleCount(
+          await snapshotStore.readConcentration(tokenAddress),
+          now,
+          trackedMint.trackingSince,
+        ),
+        liquidityDecay: sampleCount(
+          await snapshotStore.readLiquidity(tokenAddress),
+          now,
+          trackedMint.trackingSince,
+        ),
+      },
     };
     rows.push(row);
-    console.log(formatPollOnceLine(tokenAddress, result.report));
+    console.log(`${formatPollOnceLine(tokenAddress, result.report)} requests=${result.requestsUsed}`);
   }
   await writeSummary(rows);
   const finalState = await stateStore.read();

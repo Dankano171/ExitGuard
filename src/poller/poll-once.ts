@@ -35,6 +35,7 @@ export interface PollOnceResult {
 
 export interface PollOnceOptions {
   tokenAddress: string;
+  trackingSince?: string;
   client: CoinGeckoClient;
   snapshotStore: SnapshotStore;
   stateStore: PollerStateStore;
@@ -76,6 +77,13 @@ export async function runPollOnce(options: PollOnceOptions): Promise<PollOnceRes
   const { tokenAddress, client, snapshotStore, stateStore, policy } = options;
   validateSolanaAddress(tokenAddress);
   const now = options.now ?? Date.now();
+  const startingRequestCount = client.requestsMade;
+  const trackingSince = options.trackingSince === undefined
+    ? Number.NEGATIVE_INFINITY
+    : Date.parse(options.trackingSince);
+  if (!Number.isFinite(trackingSince) && trackingSince !== Number.NEGATIVE_INFINITY) {
+    throw new Error("Tracking start time must be a valid timestamp");
+  }
   const errors: string[] = [];
   const tokenEndpoint = `/onchain/networks/${NETWORK}/tokens/${encodeURIComponent(tokenAddress)}`;
   const state = await stateStore.read();
@@ -199,16 +207,24 @@ export async function runPollOnce(options: PollOnceOptions): Promise<PollOnceRes
   ]);
   const report = evaluateRisk({
     tokenAddress,
-    holderSnapshots: uniqueHolderSnapshots(holders),
-    concentrationSnapshots: concentrations,
-    liquiditySnapshots: liquidities,
+    holderSnapshots: uniqueHolderSnapshots(holders).filter((snapshot) =>
+      Date.parse(snapshot.ts.value) >= trackingSince &&
+      Date.parse(snapshot.ts.value) <= now
+    ),
+    concentrationSnapshots: concentrations.filter((snapshot) =>
+      Date.parse(snapshot.ts.value) >= trackingSince &&
+      Date.parse(snapshot.ts.value) <= now
+    ),
+    liquiditySnapshots: liquidities.filter((snapshot) =>
+      Date.parse(snapshot.ts.value) >= trackingSince &&
+      Date.parse(snapshot.ts.value) <= now
+    ),
   }, policy, new Date(now).toISOString());
-  const persisted = await stateStore.read();
   return {
     tokenAddress,
     report,
     errors,
-    requestsUsed: persisted.requestsUsed,
+    requestsUsed: client.requestsMade - startingRequestCount,
   };
 }
 

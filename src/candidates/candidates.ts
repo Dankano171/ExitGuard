@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { CoinGeckoClient } from "../coingecko/client.js";
 import type { Evidence } from "../evidence/evidence.js";
+import { MAX_ADDITIONAL_MINTS } from "./universe.js";
 
 const NETWORK = "solana";
-const MAX_REQUESTS = 14;
+const MAX_REQUESTS = 1 + MAX_ADDITIONAL_MINTS * 2;
 
 const decimalString = z.string()
   .regex(/^(?:\d+\.?\d*|\.\d+)$/)
@@ -71,7 +72,7 @@ const candidatesConfigSchema = z.object({
   minimumHolderCount: z.number().int().nonnegative(),
   maximumHolderCount: z.number().int().positive(),
   minimumHolderHistoryDays: z.number().positive().max(7),
-  maxCandidates: z.number().int().positive().max(6),
+  maxCandidates: z.number().int().positive().max(MAX_ADDITIONAL_MINTS),
   denylist: z.object({
     categorySubstrings: z.array(z.string()),
     symbolExact: z.array(z.string()),

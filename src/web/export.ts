@@ -5,6 +5,10 @@ import { replayScenario, scenarioSchema } from "../replay/replay.js";
 import { evaluateRisk, type RiskReport } from "../risk/engine.js";
 import type { RiskPolicy } from "../risk/policy.js";
 import type { ConcentrationSnapshot, Evidence, HolderSnapshot, LiquiditySnapshot } from "../data/types.js";
+import {
+  parseTrackedUniverse,
+  type TrackedMint,
+} from "../candidates/universe.js";
 import { SnapshotStore, validateSolanaAddress } from "../store/snapshot-store.js";
 
 interface EvidenceReference {
@@ -435,6 +439,7 @@ function projectReport(
 
 export interface WebExportOptions {
   watchlistPath: string;
+  trackedUniversePath?: string;
   snapshotRoot: string;
   scenarioDirectory: string;
   outputDirectory: string;
@@ -446,6 +451,46 @@ export interface WebExportOptions {
   simulationsDirectoryPath?: string;
   policy: RiskPolicy;
   evaluatedAt?: string;
+}
+
+async function readTrackedMints(path: string): Promise<TrackedMint[] | null> {
+  try {
+    const value: unknown = JSON.parse(await readFile(path, "utf8"));
+    return parseTrackedUniverse(value).trackedMints;
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function inferredTrackingSince(
+  holders: HolderSnapshot[],
+  concentration: ConcentrationSnapshot[],
+  liquidity: LiquiditySnapshot[],
+  fallback: string,
+): string {
+  const fetchTimes = [
+    ...holders.flatMap((snapshot) => snapshot.ts.evidence.map((item) => item.fetchedAt)),
+    ...concentration.flatMap((snapshot) => snapshot.ts.evidence.map((item) => item.fetchedAt)),
+    ...liquidity.flatMap((snapshot) => snapshot.ts.evidence.map((item) => item.fetchedAt)),
+  ].filter((timestamp) => Number.isFinite(Date.parse(timestamp)))
+    .sort((left, right) => Date.parse(left) - Date.parse(right));
+  return fetchTimes[0] ?? fallback;
+}
+
+function trackedSnapshots<T extends { ts: { value: string } }>(
+  snapshots: T[],
+  trackingSince: string,
+  evaluatedAt: string,
+): T[] {
+  const start = Date.parse(trackingSince);
+  const end = Date.parse(evaluatedAt);
+  return snapshots.filter((snapshot) => {
+    const timestamp = Date.parse(snapshot.ts.value);
+    return timestamp >= start && timestamp <= end;
+  });
 }
 
 interface ExecutorSimulationPreview {
@@ -934,6 +979,23 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     .map((address) => address.trim())
     .filter(Boolean);
   const uniqueWatchlist = [...new Set(watchlist)];
+  const storedTrackedMints = await readTrackedMints(
+    options.trackedUniversePath ?? resolve(process.cwd(), ".exitguard", "tracked-universe.json"),
+  );
+  const trackedByMint = new Map<string, {
+    mintAddress: string;
+    source: "watchlist" | "megafilter";
+    trackingSince?: string;
+  }>((storedTrackedMints ?? []).map((entry) => [entry.mintAddress, entry]));
+  for (const mint of uniqueWatchlist) {
+    if (!trackedByMint.has(mint)) {
+      trackedByMint.set(mint, {
+        mintAddress: mint,
+        source: "watchlist",
+      });
+    }
+  }
+  const trackedMints = [...trackedByMint.values()];
   const snapshotStore = new SnapshotStore(options.snapshotRoot);
   const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
   const exportedAt = new Date().toISOString();
@@ -963,13 +1025,26 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   let latestDataAt: string | null = null;
   let hasAnySnapshot = false;
 
-  for (const tokenAddress of uniqueWatchlist) {
+  for (const trackedMint of trackedMints) {
+    const tokenAddress = trackedMint.mintAddress;
     validateSolanaAddress(tokenAddress);
-    const [holderSnapshots, concentrationSnapshots, liquiditySnapshots] = await Promise.all([
+    const [storedHolders, storedConcentrations, storedLiquidities] = await Promise.all([
       snapshotStore.readHolderHistory(tokenAddress),
       snapshotStore.readConcentration(tokenAddress),
       snapshotStore.readLiquidity(tokenAddress),
     ]);
+    const trackingSince = trackedMint.trackingSince ?? inferredTrackingSince(
+        storedHolders,
+        storedConcentrations,
+        storedLiquidities,
+        evaluatedAt,
+      );
+    if (!Number.isFinite(Date.parse(trackingSince))) {
+      throw new Error(`Tracking start time is invalid for ${tokenAddress}`);
+    }
+    const holderSnapshots = trackedSnapshots(storedHolders, trackingSince, evaluatedAt);
+    const concentrationSnapshots = trackedSnapshots(storedConcentrations, trackingSince, evaluatedAt);
+    const liquiditySnapshots = trackedSnapshots(storedLiquidities, trackingSince, evaluatedAt);
     if (
       holderSnapshots.length > 0 ||
       concentrationSnapshots.length > 0 ||
@@ -1014,6 +1089,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     });
     liveTokens.push({
       ...projected,
+      trackingSince,
       dataAsOf,
       dataAgeMinutes,
       factorSeriesStats: {
@@ -1028,23 +1104,16 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       },
     });
   }
-  const publishedTokens = hasAnySnapshot ? liveTokens : [];
   const liveSummary = {
     status: hasAnySnapshot ? "live-data" : "no-live-data",
     exportedAt,
     dataAsOf: latestDataAt,
-    tokensWatched: uniqueWatchlist.length,
+    tokensWatched: trackedMints.length,
     lastPoll,
     ...(cumulativeRequests === null ? {} : { cumulativeRequests }),
     executorPreviews,
-    ...(hasAnySnapshot
-      ? {
-      tokens: publishedTokens,
-      }
-      : {
-        tokens: [],
-        message: "No poll snapshot cache is available yet.",
-      }),
+    tokens: liveTokens,
+    ...(hasAnySnapshot ? {} : { message: "No poll snapshot cache is available yet." }),
   };
 
   const replayData: Record<string, unknown> = {};
@@ -1089,10 +1158,10 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   if (options.snapshotHtmlPath) {
     await writeSnapshotHtml(
       options.snapshotHtmlPath,
-      publishedTokens,
+      liveTokens,
       exportedAt,
       lastPoll,
-      uniqueWatchlist.length,
+      trackedMints.length,
       cumulativeRequests,
     );
   }

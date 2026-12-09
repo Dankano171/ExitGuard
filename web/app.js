@@ -4,6 +4,17 @@
   const dataset = window.EXITGUARD_DATA;
   const summary = dataset?.liveSummary;
   const liveTarget = document.querySelector("#live-cards");
+  const trackedMintSearch = document.querySelector("#tracked-mint-search");
+  const trackedMintSearchStatus = document.querySelector("#tracked-mint-search-status");
+  const trackedMintResults = document.querySelector("#tracked-mint-results");
+  const portfolioCounts = {
+    SAFE: document.querySelector("#portfolio-safe"),
+    WATCH: document.querySelector("#portfolio-watch"),
+    EXIT: document.querySelector("#portfolio-exit"),
+    INSUFFICIENT_DATA: document.querySelector("#portfolio-insufficient"),
+  };
+  const portfolio = window.EXITGUARD_PORTFOLIO;
+  const selectedPortfolioMints = new Set();
   const exportMeta = document.querySelector("#export-meta");
   const statusExported = document.querySelector("#status-exported");
   const statusAge = document.querySelector("#status-age");
@@ -380,7 +391,7 @@
       statusLastPoll.className = "mono poll-health unknown";
     }
     exportMeta.textContent = "Live cards are a snapshot of exported local history.";
-    if (summary?.status === "no-live-data") {
+    if (summary?.status === "no-live-data" && tokens.length === 0) {
       liveTarget.innerHTML = `<p class="empty-state"><strong>No live data yet.</strong><br>${esc(summary.message ?? "No local poll snapshot was exported.")}</p>`;
       return;
     }
@@ -444,6 +455,36 @@
         <p class="card-attribution">On-chain data provided by&nbsp;<a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>.&nbsp;Powered by&nbsp;<a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>.&nbsp;<a href="https://brand.coingecko.com/resources/attribution-guide" target="_blank" rel="noreferrer">Attribution guide</a>.</p>
       </article>`;
     }).join("");
+  }
+
+  function renderPortfolio() {
+    const tokens = summary?.tokens ?? [];
+    const query = trackedMintSearch.value.trim();
+    const matches = portfolio.searchTrackedMints(tokens, query);
+    const trackedAddresses = new Set(tokens.map((token) => token.tokenAddress));
+    for (const address of selectedPortfolioMints) {
+      if (!trackedAddresses.has(address)) selectedPortfolioMints.delete(address);
+    }
+    if (query && matches.length === 0) {
+      trackedMintSearchStatus.textContent = "Mint is not tracked yet.";
+      trackedMintResults.innerHTML = '<li class="empty-state">Mint is not tracked yet.</li>';
+    } else {
+      trackedMintSearchStatus.textContent = tokens.length
+        ? `${tokens.length} tracked mint${tokens.length === 1 ? "" : "s"} available from this export.`
+        : "No tracked mints are available in this export.";
+      trackedMintResults.innerHTML = matches.map((token) => `<li>
+        <label class="tracked-mint-choice">
+          <input type="checkbox" data-portfolio-mint="${esc(token.tokenAddress)}"${selectedPortfolioMints.has(token.tokenAddress) ? " checked" : ""}>
+          <span class="tracked-mint-address">${esc(token.tokenAddress)}</span>
+          <strong class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</strong>
+        </label>
+      </li>`).join("");
+    }
+    const counts = portfolio.rollupPortfolio(tokens, selectedPortfolioMints);
+    portfolioCounts.SAFE.textContent = String(counts.SAFE);
+    portfolioCounts.WATCH.textContent = String(counts.WATCH);
+    portfolioCounts.EXIT.textContent = String(counts.EXIT);
+    portfolioCounts.INSUFFICIENT_DATA.textContent = String(counts.INSUFFICIENT_DATA);
   }
 
   function replayFactor(name, value, threshold, evidence, status, breached) {
@@ -758,11 +799,7 @@
     executorMintSelect.innerHTML = previews.map((preview) =>
       `<option value="${esc(preview.tokenAddress)}">${esc(preview.tokenAddress)}</option>`
     ).join("");
-    const defaultPreview = previews.find((preview) =>
-      preview.snapshotEvaluation.verdict === "EXIT"
-    ) ?? previews.find((preview) =>
-      preview.snapshotEvaluation.verdict === "WATCH"
-    ) ?? previews[0];
+    const defaultPreview = portfolio.defaultExecutorPreview(previews);
     if (defaultPreview) executorMintSelect.value = defaultPreview.tokenAddress;
     executorMintSelect.disabled = previews.length === 0;
     executorMintSelect.setAttribute("aria-disabled", previews.length === 0 ? "true" : "false");
@@ -929,6 +966,14 @@
     button.addEventListener("click", () => setExecutorMode(button.dataset.previewMode));
   });
   executorMintSelect.addEventListener("change", renderLiveExecutorPreview);
+  trackedMintSearch.addEventListener("input", renderPortfolio);
+  trackedMintResults.addEventListener("change", (event) => {
+    const checkbox = event.target.closest("[data-portfolio-mint]");
+    if (!checkbox) return;
+    if (checkbox.checked) selectedPortfolioMints.add(checkbox.dataset.portfolioMint);
+    else selectedPortfolioMints.delete(checkbox.dataset.portfolioMint);
+    renderPortfolio();
+  });
   slider.addEventListener("input", renderReplay);
   playButton.addEventListener("click", () => {
     if (playbackTimer) {
@@ -956,6 +1001,7 @@
   });
 
   renderLive();
+  renderPortfolio();
   initializeExecutorPreview();
   setExecutorMode("live-watchlist");
   renderReplay();

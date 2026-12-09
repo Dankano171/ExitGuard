@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   let savedPoolsResponse = false;
   const client = new CoinGeckoClient({
     ...configFromEnv(),
-    maxRequests: 14,
+    maxRequests: 33,
     maxRetries: 0,
     cacheTtlMs: 60_000,
     logger: {
@@ -92,6 +92,6 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : "CoinGecko candidates request failed";
   console.error(message.replace(/https?:\/\/\S+/gi, "[REDACTED_URL]"));
-  console.error(`Requests used: ${activeClient?.requestsMade ?? 0}/14.`);
+  console.error(`Requests used: ${activeClient?.requestsMade ?? 0}/33.`);
   process.exitCode = 1;
 });
