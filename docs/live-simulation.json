@@ -1,13 +1,11 @@
 {
   "mint": "DoGEV7LASBkQbibMc5k5vKnTZoMg423GpJ5QtJEGfm7R",
-  "timestamp": "2026-12-09T00:39:03.159Z",
+  "timestamp": "2026-12-09T00:49:34.769Z",
+  "simulationVerdict": "FAIL",
+  "liveSendStatus": "LOCKED",
   "gateResults": [
     {
       "name": "risk verdict is EXIT",
-      "passed": false
-    },
-    {
-      "name": "live execution enabled",
       "passed": false
     },
     {
@@ -44,13 +42,15 @@
     },
     {
       "name": "Solana RPC simulation succeeded with unitsConsumed",
-      "passed": false
+      "passed": true
     }
   ],
-  "unitsConsumed": 277678,
-  "serializedByteLength": 1072,
-  "outUsdValue": 42223.72817191992,
-  "priceImpactPct": "0.0078750348485870463882264712",
+  "clampedAmountRaw": "10273551519",
+  "clampedUsdValue": 4.999999999536996,
+  "unitsConsumed": 113314,
+  "serializedByteLength": 992,
+  "outUsdValue": 4.99782403579441,
+  "priceImpactPct": "0.0018966687248278802362809164",
   "logLines": [
     "Program ComputeBudget111111111111111111111111111111 invoke [1]",
     "Program ComputeBudget111111111111111111111111111111 success",

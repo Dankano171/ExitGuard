@@ -1,4 +1,5 @@
 import { access } from "node:fs/promises";
+import { PublicKey } from "@solana/web3.js";
 import type { Connection, VersionedTransaction } from "@solana/web3.js";
 import { evidenceFor, type Evidence } from "../evidence/evidence.js";
 import type { RiskReport } from "../risk/engine.js";
@@ -25,6 +26,8 @@ export interface LiveSimulationResult {
   checks: GateCheck[];
   evidence: Evidence[];
   balanceRaw: string;
+  clampedAmountRaw?: string;
+  clampedUsdValue?: number;
   quote?: ExitQuote;
   built?: BuiltExitTransaction;
   simulation?: TransactionSimulationWithLogs;
@@ -37,6 +40,7 @@ export interface LiveSimulationResult {
 
 export interface LiveSimulationDependencies {
   readBalance: typeof readMintBalanceRaw;
+  readTokenDecimals: (connection: Connection, mint: string) => Promise<number>;
   quote: typeof quoteExit;
   build: typeof buildExitTx;
   simulate: (
@@ -49,6 +53,8 @@ type TransactionSimulationWithLogs = TransactionSimulation & { logs?: string[] }
 
 const defaultDependencies: LiveSimulationDependencies = {
   readBalance: readMintBalanceRaw,
+  readTokenDecimals: async (connection, mint) =>
+    (await connection.getTokenSupply(new PublicKey(mint))).value.decimals,
   quote: quoteExit,
   build: buildExitTx,
   simulate: simulateTxWithLogs,
@@ -57,7 +63,11 @@ const defaultDependencies: LiveSimulationDependencies = {
 export interface LiveSimulationRecord {
   mint: string;
   timestamp: string;
+  simulationVerdict: "PASS" | "FAIL";
+  liveSendStatus: "ENABLED" | "LOCKED" | "BLOCKED";
   gateResults: Array<{ name: string; passed: boolean }>;
+  clampedAmountRaw: string | null;
+  clampedUsdValue: number | null;
   unitsConsumed: number | null;
   serializedByteLength: number | null;
   outUsdValue: number | null;
@@ -69,26 +79,38 @@ export interface LiveSimulationRecord {
 export function createLiveSimulationRecord(
   mint: string,
   timestamp: string,
-  takerAddress: string,
+  config: Pick<ExecutionConfig, "walletPubkey" | "executeLive">,
   result: LiveSimulationResult,
 ): LiveSimulationRecord {
+  const simulationChecks = result.checks.filter((check) =>
+    check.name !== "live execution enabled"
+  );
+  const simulationPassed = simulationChecks.every((check) => check.passed);
   const outUsdValue = result.quote?.evidence.find((item) =>
     item.jsonPointer === "/outUsdValue"
   )?.rawValue;
   return {
     mint,
     timestamp,
-    gateResults: result.checks.map(({ name, passed }) => ({ name, passed })),
+    simulationVerdict: simulationPassed ? "PASS" : "FAIL",
+    liveSendStatus: !config.executeLive
+      ? "LOCKED"
+      : simulationPassed
+        ? "ENABLED"
+        : "BLOCKED",
+    gateResults: simulationChecks.map(({ name, passed }) => ({ name, passed })),
+    clampedAmountRaw: result.clampedAmountRaw ?? null,
+    clampedUsdValue: result.clampedUsdValue ?? null,
     unitsConsumed: result.simulation?.unitsConsumed ?? null,
     serializedByteLength: result.transactionSizeBytes ?? null,
     outUsdValue: typeof outUsdValue === "number" ? outUsdValue : null,
     priceImpactPct: result.built?.priceImpactPct ?? null,
     logLines: (result.simulation?.logs ?? []).slice(0, 5).map((line) =>
-      line.replaceAll(takerAddress, "[redacted]")
+      line.replaceAll(config.walletPubkey, "[redacted]")
     ),
     takerAddress: {
-      first4: takerAddress.slice(0, 4),
-      last4: takerAddress.slice(-4),
+      first4: config.walletPubkey.slice(0, 4),
+      last4: config.walletPubkey.slice(-4),
     },
   };
 }
@@ -133,6 +155,14 @@ export async function simulateLiveExit(
   validateSolanaAddress(options.mint);
   if (options.report.tokenAddress !== options.mint) {
     throw new Error("Risk report token does not match the requested mint");
+  }
+  const tokenPriceUsd = options.report.priceUsd?.value;
+  if (
+    typeof tokenPriceUsd !== "number" ||
+    !Number.isFinite(tokenPriceUsd) ||
+    tokenPriceUsd <= 0
+  ) {
+    throw new Error("CoinGecko token price is missing or invalid; simulation stopped");
   }
 
   const now = options.now ?? new Date();
@@ -199,6 +229,48 @@ export async function simulateLiveExit(
     };
   }
 
+  let tokenDecimals: number;
+  try {
+    tokenDecimals = await dependencies.readTokenDecimals(options.connection, options.mint);
+  } catch {
+    throw new Error("Read-only mint decimals lookup failed; RPC details redacted");
+  }
+  if (!Number.isInteger(tokenDecimals) || tokenDecimals < 0 || tokenDecimals > 30) {
+    throw new Error("Read-only mint decimals lookup returned an invalid value");
+  }
+  const maximumAmountRaw = usdToRawAmount(
+    options.config.maxTradeUsd,
+    tokenPriceUsd,
+    tokenDecimals,
+  );
+  const clampedBalanceRaw = balanceRaw < maximumAmountRaw
+    ? balanceRaw
+    : maximumAmountRaw;
+  if (clampedBalanceRaw <= 0n) {
+    throw new Error("MAX_TRADE_USD is below one raw token unit; simulation stopped");
+  }
+  const clampedUsdValue = Math.min(
+    options.config.maxTradeUsd,
+    rawAmountToUsd(clampedBalanceRaw, tokenPriceUsd, tokenDecimals),
+  );
+  if (!Number.isFinite(clampedUsdValue) || clampedUsdValue <= 0) {
+    throw new Error("Clamped input amount has an invalid USD value; simulation stopped");
+  }
+  evidence.push(evidenceFor({
+    endpoint: "internal:simulate-live",
+    paramsWithoutKey: {
+      mint: options.mint,
+      tokenDecimals: String(tokenDecimals),
+      maxTradeUsd: String(options.config.maxTradeUsd),
+    },
+    fetchedAt: now.toISOString(),
+  }, {
+    balanceRaw: balanceRaw.toString(),
+    clampedAmountRaw: clampedBalanceRaw.toString(),
+    tokenPriceUsd,
+    clampedUsdValue,
+  }, "/clampedInput"));
+
   const serializedReport = serializeEvidenceReport(options.report, "0.1.0");
   const evidenceHash = hashReport(serializedReport);
   const memo = createMemoMessage(
@@ -209,7 +281,7 @@ export async function simulateLiveExit(
   );
   const plan = await prepareExitTransaction({
     mint: options.mint,
-    amountRaw: balanceRaw.toString(),
+    amountRaw: clampedBalanceRaw.toString(),
     slippageBps: options.config.maxSlippageBps,
     userPubkey: options.config.walletPubkey,
     config: options.config,
@@ -255,16 +327,14 @@ export async function simulateLiveExit(
     memoSimulation = await dependencies.simulate(memoTransaction, options.connection);
   }
 
-  const validUnitsConsumed = simulation.unitsConsumed !== null &&
-    Number.isSafeInteger(simulation.unitsConsumed) && simulation.unitsConsumed >= 0;
-  const simulationPassed = simulation.ok &&
-    validUnitsConsumed &&
-    (!plan.memoSeparate || memoSimulation?.ok === true);
+  const validUnitsConsumed = typeof simulation.unitsConsumed === "number" &&
+    Number.isFinite(simulation.unitsConsumed) && simulation.unitsConsumed > 0;
+  const simulationPassed = simulation.error === null && validUnitsConsumed;
   const checks = assessExitGates({
     report: options.report,
     mint: options.mint,
     holdsMint: true,
-    tradeSizeUsd: Math.max(quote.tradeSizeUsd, built.tradeSizeUsd),
+    tradeSizeUsd: Math.max(clampedUsdValue, quote.tradeSizeUsd, built.tradeSizeUsd),
     impactPct: Math.max(quote.impactPct, built.impactPct),
     slippageBps: Math.max(quote.slippageBps, built.slippageBps),
     config: options.config,
@@ -342,10 +412,16 @@ export async function simulateLiveExit(
   }
 
   return {
-    status: simulationPassed ? "simulated" : "blocked",
+    status: checks
+      .filter((check) => check.name !== "live execution enabled")
+      .every((check) => check.passed)
+      ? "simulated"
+      : "blocked",
     checks,
     evidence,
     balanceRaw: balanceRaw.toString(),
+    clampedAmountRaw: clampedBalanceRaw.toString(),
+    clampedUsdValue,
     quote,
     built,
     simulation,
@@ -355,6 +431,28 @@ export async function simulateLiveExit(
     ...(memoTransactionSize === undefined ? {} : { memoTransactionSizeBytes: memoTransactionSize }),
     evidenceHash,
   };
+}
+
+function usdToRawAmount(usd: number, priceUsd: number, decimals: number): bigint {
+  const [usdNumerator, usdDenominator] = decimalFraction(usd.toString());
+  const [priceNumerator, priceDenominator] = decimalFraction(priceUsd.toString());
+  return usdNumerator * (10n ** BigInt(decimals)) * priceDenominator /
+    (usdDenominator * priceNumerator);
+}
+
+function rawAmountToUsd(amountRaw: bigint, priceUsd: number, decimals: number): number {
+  return Number(amountRaw) / (10 ** decimals) * priceUsd;
+}
+
+function decimalFraction(value: string): [bigint, bigint] {
+  const match = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
+  if (!match) throw new Error("Price or USD amount is not a valid decimal number");
+  const fraction = match[2] ?? "";
+  const exponent = Number(match[3] ?? 0);
+  const digits = `${match[1]}${fraction}`;
+  const scale = fraction.length - exponent;
+  if (scale <= 0) return [BigInt(digits) * (10n ** BigInt(-scale)), 1n];
+  return [BigInt(digits), 10n ** BigInt(scale)];
 }
 
 function executionConfigEvidence(config: ExecutionConfig, fetchedAt: Date): Evidence[] {

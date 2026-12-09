@@ -32,6 +32,20 @@ const exitReport = replayScenario(scenario, policy)
   .find((event) => event.verdict === "EXIT")!.report;
 const testKey = "fixture-jupiter-key";
 
+function reportWithPrice(priceUsd: number): typeof exitReport {
+  const price = exitReport.priceUsd;
+  if (!price) throw new Error("Replay report fixture has no token price evidence");
+  return {
+    ...exitReport,
+    tokenAddress: mint,
+    priceUsd: {
+      ...price,
+      value: priceUsd,
+      evidence: price.evidence.map((item) => ({ ...item, rawValue: priceUsd })),
+    },
+  };
+}
+
 function buildFixtureWithDataSize(byteLength: number): unknown {
   const fixture = buildFixture as Record<string, unknown>;
   const swapInstruction = fixture.swapInstruction as Record<string, unknown>;
@@ -95,13 +109,14 @@ describe("simulate-live", () => {
       .mockResolvedValueOnce(Response.json(buildFixture));
     const result = await simulateLiveExit({
       mint,
-      report: { ...exitReport, tokenAddress: mint },
+      report: reportWithPrice(1),
       config,
       connection,
       state: { trades: [] },
       now: new Date("2026-12-08T12:00:00.000Z"),
       dependencies: {
         readBalance: async () => 1_000_000n,
+        readTokenDecimals: async () => 6,
         quote: (token, amount, slippage, executionConfig) =>
           quoteExit(token, amount, slippage, executionConfig, fetchImpl),
         build: (quote, wallet, executionConfig, _fetch, buildOptions) =>
@@ -149,12 +164,16 @@ describe("simulate-live", () => {
     const record = createLiveSimulationRecord(
       mint,
       "2026-12-08T12:00:00.000Z",
-      config.walletPubkey,
+      config,
       result,
     );
     expect(record).toMatchObject({
       mint,
       timestamp: "2026-12-08T12:00:00.000Z",
+      simulationVerdict: "PASS",
+      liveSendStatus: "ENABLED",
+      clampedAmountRaw: "1000000",
+      clampedUsdValue: 1,
       unitsConsumed: 110_000,
       serializedByteLength: result.transactionSizeBytes,
       outUsdValue: 1.5,
@@ -162,8 +181,25 @@ describe("simulate-live", () => {
       logLines: ["one", "two", "taker [redacted]", "four", "five"],
       takerAddress: { first4: "1111", last4: "1111" },
     });
-    expect(record.gateResults.length).toBe(result.checks.length);
+    expect(record.gateResults.length).toBe(result.checks.length - 1);
     expect(JSON.stringify(record)).not.toContain(config.walletPubkey);
+
+    const lockedRecord = createLiveSimulationRecord(
+      mint,
+      "2026-12-08T12:00:00.000Z",
+      { ...config, executeLive: false },
+      {
+        ...result,
+        checks: result.checks.map((check) =>
+          check.name === "live execution enabled" ? { ...check, passed: false } : check
+        ),
+      },
+    );
+    expect(lockedRecord.simulationVerdict).toBe("PASS");
+    expect(lockedRecord.liveSendStatus).toBe("LOCKED");
+    expect(lockedRecord.gateResults.some((check) =>
+      check.name === "live execution enabled"
+    )).toBe(false);
   });
 
   it("stops before Jupiter or RPC simulation when the wallet has no balance", async () => {
@@ -173,7 +209,7 @@ describe("simulate-live", () => {
     const fetchImpl = vi.fn<typeof fetch>();
     const result = await simulateLiveExit({
       mint,
-      report: { ...exitReport, tokenAddress: mint },
+      report: reportWithPrice(1),
       config,
       connection,
       state: { trades: [] },
@@ -194,6 +230,118 @@ describe("simulate-live", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      label: "err is null and units are positive",
+      finalSimulation: { ok: true, error: null, unitsConsumed: 110_000 },
+      expected: true,
+    },
+    {
+      label: "err is set",
+      finalSimulation: {
+        ok: false,
+        error: { InstructionError: [0, "Custom"] },
+        unitsConsumed: 110_000,
+      },
+      expected: false,
+    },
+    {
+      label: "units are zero",
+      finalSimulation: { ok: true, error: null, unitsConsumed: 0 },
+      expected: false,
+    },
+  ])("simulation gate requires $label", async ({ finalSimulation, expected }) => {
+    const connection = new Connection(config.rpcUrl);
+    let simulationCalls = 0;
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(quoteFixture))
+      .mockResolvedValueOnce(Response.json(buildFixture));
+    const result = await simulateLiveExit({
+      mint,
+      report: reportWithPrice(1),
+      config,
+      connection,
+      state: { trades: [] },
+      dependencies: {
+        readBalance: async () => 1_000_000n,
+        readTokenDecimals: async () => 6,
+        quote: (token, amount, slippage, executionConfig) =>
+          quoteExit(token, amount, slippage, executionConfig, fetchImpl),
+        build: (quote, wallet, executionConfig, _fetch, buildOptions) =>
+          buildExitTx(quote, wallet, executionConfig, fetchImpl, buildOptions),
+        simulate: async () => {
+          simulationCalls += 1;
+          return simulationCalls === 1
+            ? { ok: true, error: null, unitsConsumed: 100_000 }
+            : finalSimulation;
+        },
+      },
+    });
+
+    expect(result.checks.find((check) =>
+      check.name === "Solana RPC simulation succeeded with unitsConsumed"
+    )?.passed).toBe(expected);
+    expect(result.status).toBe(expected ? "simulated" : "blocked");
+  });
+
+  it("clamps the Jupiter input amount to MAX_TRADE_USD using the CoinGecko price", async () => {
+    const cappedAmountRaw = "10000000";
+    const quote = {
+      ...(quoteFixture as Record<string, unknown>),
+      inAmount: cappedAmountRaw,
+      outAmount: "4900000",
+      outUsdValue: 4.9,
+    };
+    const build = {
+      ...(buildFixture as Record<string, unknown>),
+      inAmount: cappedAmountRaw,
+      outAmount: "4900000",
+    };
+    const connection = new Connection(config.rpcUrl);
+    vi.spyOn(connection, "simulateTransaction").mockResolvedValue({
+      context: { slot: 1 },
+      value: { err: null, logs: [], accounts: null, unitsConsumed: 100_000, returnData: null },
+    });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(quote))
+      .mockResolvedValueOnce(Response.json(build));
+    const result = await simulateLiveExit({
+      mint,
+      report: reportWithPrice(0.5),
+      config,
+      connection,
+      state: { trades: [] },
+      dependencies: {
+        readBalance: async () => 20_000_000n,
+        readTokenDecimals: async () => 6,
+        quote: (token, amount, slippage, executionConfig) =>
+          quoteExit(token, amount, slippage, executionConfig, fetchImpl),
+        build: (exitQuote, wallet, executionConfig, _fetch, buildOptions) =>
+          buildExitTx(exitQuote, wallet, executionConfig, fetchImpl, buildOptions),
+      },
+    });
+
+    expect(result.clampedAmountRaw).toBe(cappedAmountRaw);
+    expect(result.clampedUsdValue).toBe(5);
+    expect(new URL(fetchImpl.mock.calls[0]![0].toString()).searchParams.get("amount"))
+      .toBe(cappedAmountRaw);
+    expect(result.checks.find((check) =>
+      check.name === "trade size within MAX_TRADE_USD"
+    )).toMatchObject({ passed: true, actual: 5, limit: 5 });
+  });
+
+  it("fails closed when the CoinGecko token price is missing", async () => {
+    const reportWithoutPrice = { ...reportWithPrice(1) };
+    delete reportWithoutPrice.priceUsd;
+    await expect(simulateLiveExit({
+      mint,
+      report: reportWithoutPrice,
+      config,
+      connection: new Connection(config.rpcUrl),
+      state: { trades: [] },
+    })).rejects.toThrow("CoinGecko token price is missing or invalid");
+  });
+
   it("retries with a lower build maxAccounts and falls back to a separate memo transaction", async () => {
     const connection = new Connection(config.rpcUrl);
     const simulate = vi.spyOn(connection, "simulateTransaction")
@@ -208,12 +356,13 @@ describe("simulate-live", () => {
       .mockResolvedValueOnce(Response.json(buildFixtureWithDataSize(1000)));
     const result = await simulateLiveExit({
       mint,
-      report: { ...exitReport, tokenAddress: mint },
+      report: reportWithPrice(1),
       config,
       connection,
       state: { trades: [] },
       dependencies: {
         readBalance: async () => 1_000_000n,
+        readTokenDecimals: async () => 6,
         quote: (token, amount, slippage, executionConfig) =>
           quoteExit(token, amount, slippage, executionConfig, fetchImpl),
         build: (quote, wallet, executionConfig, _fetch, buildOptions) =>
@@ -255,12 +404,13 @@ describe("simulate-live", () => {
 
     await expect(simulateLiveExit({
       mint,
-      report: { ...exitReport, tokenAddress: mint },
+      report: reportWithPrice(1),
       config,
       connection,
       state: { trades: [] },
       dependencies: {
         readBalance: async () => 1_000_000n,
+        readTokenDecimals: async () => 6,
         quote: (token, amount, slippage, executionConfig) =>
           quoteExit(token, amount, slippage, executionConfig, fetchImpl),
         build: (quote, wallet, executionConfig, _fetch, buildOptions) =>

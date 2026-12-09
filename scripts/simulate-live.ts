@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   const record = createLiveSimulationRecord(
     mint,
     simulationTime.toISOString(),
-    config.walletPubkey,
+    config,
     result,
   );
   await mkdir("docs", { recursive: true });
@@ -64,10 +64,27 @@ async function main(): Promise<void> {
 
   console.log(renderCompactReport(checked.report));
   console.log("SIMULATION ONLY: this command never loads a wallet secret, signs, or sends.");
+  console.log(`Simulation verdict: ${record.simulationVerdict}`);
+  console.log(`Live-send status: ${record.liveSendStatus}`);
   for (const check of result.checks) {
+    if (check.name === "live execution enabled") {
+      console.log(`INFO ${check.name}: ${String(check.actual)}`);
+      continue;
+    }
     const status = check.passed ? "PASS" : "FAIL";
     console.log(
       `${status} ${check.name}: ${String(check.actual)} (limit ${String(check.limit)})`,
+    );
+  }
+
+  if (result.clampedAmountRaw !== undefined && result.clampedUsdValue !== undefined) {
+    const priceEvidence = checked.report.priceUsd?.evidence[0];
+    console.log(
+      `Clamped input amount: ${result.clampedAmountRaw} raw units | ` +
+      `USD value: $${result.clampedUsdValue} | ` +
+      `${priceEvidence?.endpoint ?? "CoinGecko token price"} ` +
+      `@${priceEvidence?.fetchedAt ?? "unknown"} ` +
+      `${priceEvidence?.jsonPointer ?? "/priceUsd"} rawValue=${String(checked.report.priceUsd?.value)}`,
     );
   }
 
@@ -134,7 +151,7 @@ async function main(): Promise<void> {
   console.log(renderEvidenceTrace(result.evidence));
   console.log("Data provided by CoinGecko / GeckoTerminal.");
 
-  if (result.status === "blocked") process.exitCode = 1;
+  if (record.simulationVerdict === "FAIL") process.exitCode = 1;
 }
 
 main().catch((error: unknown) => {
