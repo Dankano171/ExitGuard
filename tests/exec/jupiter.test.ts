@@ -3,6 +3,7 @@ import {
   ComputeBudgetInstruction,
   ComputeBudgetProgram,
   Connection,
+  PublicKey,
   TransactionMessage,
 } from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
@@ -128,12 +129,13 @@ describe("Jupiter V2 exit requests", () => {
 
   it("builds and size-checks a V0 transaction from the documented response fields", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json(buildBody));
+    const holderWallet = new PublicKey(Buffer.alloc(32, 7)).toBase58();
     const quote = await quoteExit(mint, "1000000", 100, config, async () =>
       Response.json(quoteBody)
     );
     const built = await buildExitTx(
       quote,
-      "11111111111111111111111111111111",
+      holderWallet,
       config,
       fetchImpl,
     );
@@ -178,6 +180,20 @@ describe("Jupiter V2 exit requests", () => {
     );
     expect(capped.computeUnitPriceMicroLamports).toBe("1000");
 
+    const reducedAccountsFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json(buildBody),
+    );
+    await buildExitTx(
+      quote,
+      holderWallet,
+      config,
+      reducedAccountsFetch,
+      { maxAccounts: 32 },
+    );
+    expect(
+      new URL(reducedAccountsFetch.mock.calls[0]![0].toString()).searchParams.get("maxAccounts"),
+    ).toBe("32");
+
     const invalidCapFetch = vi.fn<typeof fetch>();
     await expect(buildExitTx(
       quote,
@@ -186,6 +202,39 @@ describe("Jupiter V2 exit requests", () => {
       invalidCapFetch,
     )).rejects.toThrow(/Maximum compute unit price/);
     expect(invalidCapFetch).not.toHaveBeenCalled();
+
+    const invalidAccountsFetch = vi.fn<typeof fetch>();
+    await expect(buildExitTx(
+      quote,
+      holderWallet,
+      config,
+      invalidAccountsFetch,
+      { maxAccounts: 65 },
+    )).rejects.toThrow(/maxAccounts must be an integer from 1 to 64/);
+    expect(invalidAccountsFetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects an oversized recorded build before Solana serialization overflows", async () => {
+    const quote = await quoteExit(mint, "1000000", 100, config, async () =>
+      Response.json(quoteBody)
+    );
+    const recordedBuild = buildBody as Record<string, unknown>;
+    const recordedSwap = recordedBuild.swapInstruction as Record<string, unknown>;
+    const oversizedBuild = {
+      ...recordedBuild,
+      swapInstruction: {
+        ...recordedSwap,
+        data: Buffer.alloc(1300).toString("base64"),
+      },
+    };
+    const holderWallet = new PublicKey(Buffer.alloc(32, 7)).toBase58();
+
+    await expect(buildExitTx(
+      quote,
+      holderWallet,
+      config,
+      async () => Response.json(oversizedBuild),
+    )).rejects.toThrow("Built exit transaction exceeds Solana's 1232-byte transaction limit");
   });
 
   it("appends a bounded Memo instruction to the unsigned built transaction", async () => {
@@ -205,6 +254,7 @@ describe("Jupiter V2 exit requests", () => {
     expect(withMemo.transaction.signatures.every((signature) =>
       signature.every((byte) => byte === 0)
     )).toBe(true);
+    expect(() => appendMemoInstruction(built, "x".repeat(566))).not.toThrow();
     expect(() => appendMemoInstruction(built, "x".repeat(567)))
       .toThrow(/566-byte/);
   });

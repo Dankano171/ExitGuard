@@ -5,13 +5,12 @@ import { checkToken } from "./check.js";
 import { executionConfigFromEnv } from "../src/exec/guards.js";
 import { executeExit } from "../src/exec/execute.js";
 import {
-  buildExitTx,
   finalizeExitTx,
-  quoteExit,
   readMintBalanceRaw,
   simulateTx,
 } from "../src/exec/jupiter.js";
 import { createLiveSender } from "../src/exec/live-sender.js";
+import { prepareExitTransaction } from "../src/exec/transaction-plan.js";
 import { renderCompactReport } from "../src/risk/format.js";
 import { ExecutionStateStore } from "../src/exec/state-store.js";
 import { validateSolanaAddress } from "../src/store/snapshot-store.js";
@@ -44,13 +43,14 @@ async function main(): Promise<void> {
     return;
   }
 
-  const quote = await quoteExit(
+  const plan = await prepareExitTransaction({
     mint,
-    amountRaw.toString(),
-    config.maxSlippageBps,
+    amountRaw: amountRaw.toString(),
+    slippageBps: config.maxSlippageBps,
+    userPubkey: config.walletPubkey,
     config,
-  );
-  const built = await buildExitTx(quote, config.walletPubkey, config);
+  });
+  const { quote, built } = plan;
   const initialSimulation = await simulateTx(built.transaction, connection);
   const finalized = initialSimulation.ok
     ? finalizeExitTx(built, initialSimulation.unitsConsumed)

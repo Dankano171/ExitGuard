@@ -29,6 +29,18 @@ const exitReport = replayScenario(scenario, policy)
   .find((event) => event.verdict === "EXIT")!.report;
 const testKey = "fixture-jupiter-key";
 
+function buildFixtureWithDataSize(byteLength: number): unknown {
+  const fixture = buildFixture as Record<string, unknown>;
+  const swapInstruction = fixture.swapInstruction as Record<string, unknown>;
+  return {
+    ...fixture,
+    swapInstruction: {
+      ...swapInstruction,
+      data: Buffer.alloc(byteLength).toString("base64"),
+    },
+  };
+}
+
 const config = {
   executeLive: true,
   jupiterApiKey: testKey,
@@ -70,16 +82,21 @@ describe("simulate-live", () => {
         readBalance: async () => 1_000_000n,
         quote: (token, amount, slippage, executionConfig) =>
           quoteExit(token, amount, slippage, executionConfig, fetchImpl),
-        build: (quote, wallet, executionConfig) =>
-          buildExitTx(quote, wallet, executionConfig, fetchImpl),
+        build: (quote, wallet, executionConfig, _fetch, buildOptions) =>
+          buildExitTx(quote, wallet, executionConfig, fetchImpl, buildOptions),
       },
     });
 
     expect(result.status).toBe("simulated");
     expect(result.built?.instructions.at(-1)?.programId.toBase58())
       .toBe("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+    const memo = result.built?.instructions.at(-1)?.data.toString("utf8") ?? "";
+    expect(memo).toMatch(/^0\.1\.0\|Dfh5DzRg\|EXIT\|[a-f0-9]{64}$/);
+    expect(Buffer.byteLength(memo, "utf8")).toBeLessThanOrEqual(160);
     expect(result.built?.computeUnitPriceMicroLamports).toBe("0");
     expect(result.simulation?.unitsConsumed).toBe(110_000);
+    expect(result.memoSeparate).toBe(false);
+    expect(result.transactionSizeBytes).toBe(result.built?.transaction.serialize().byteLength);
     expect(result.evidenceHash).toMatch(/^[a-f0-9]{64}$/);
     expect(result.checks.find((check) =>
       check.name === "Solana RPC simulation succeeded with unitsConsumed"
@@ -134,5 +151,85 @@ describe("simulate-live", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(simulate).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("retries with a lower build maxAccounts and falls back to a separate memo transaction", async () => {
+    const connection = new Connection(config.rpcUrl);
+    const simulate = vi.spyOn(connection, "simulateTransaction")
+      .mockResolvedValue({
+        context: { slot: 1 },
+        value: { err: null, logs: [], accounts: null, unitsConsumed: 100_000, returnData: null },
+      });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(quoteFixture))
+      .mockResolvedValueOnce(Response.json(buildFixtureWithDataSize(1000)))
+      .mockResolvedValueOnce(Response.json(quoteFixture))
+      .mockResolvedValueOnce(Response.json(buildFixtureWithDataSize(1000)));
+    const result = await simulateLiveExit({
+      mint,
+      report: { ...exitReport, tokenAddress: mint },
+      config,
+      connection,
+      state: { trades: [] },
+      dependencies: {
+        readBalance: async () => 1_000_000n,
+        quote: (token, amount, slippage, executionConfig) =>
+          quoteExit(token, amount, slippage, executionConfig, fetchImpl),
+        build: (quote, wallet, executionConfig, _fetch, buildOptions) =>
+          buildExitTx(quote, wallet, executionConfig, fetchImpl, buildOptions),
+      },
+    });
+
+    expect(result.status).toBe("simulated");
+    expect(result.memoSeparate).toBe(true);
+    expect(result.memoSimulation?.ok).toBe(true);
+    expect(result.memoTransactionSizeBytes).toBeDefined();
+    expect(result.transactionSizeBytes).toBeLessThanOrEqual(1232);
+    expect(result.built?.instructions.at(-1)?.programId.toBase58())
+      .not.toBe("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+    expect(simulate).toHaveBeenCalledTimes(3);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(new URL(fetchImpl.mock.calls[0]![0].toString()).pathname).toBe("/swap/v2/order");
+    expect(new URL(fetchImpl.mock.calls[2]![0].toString()).pathname).toBe("/swap/v2/order");
+    expect(new URL(fetchImpl.mock.calls[2]![0].toString()).searchParams.has("maxAccounts"))
+      .toBe(false);
+    expect(new URL(fetchImpl.mock.calls[3]![0].toString()).searchParams.get("maxAccounts"))
+      .toBe("32");
+    expect(result.evidence.some((item) =>
+      item.endpoint === "internal:solana-transaction-size" &&
+      item.paramsWithoutKey.kind === "memo-only" &&
+      item.rawValue === result.memoTransactionSizeBytes
+    )).toBe(true);
+  });
+
+  it("fails closed if the reduced-account swap still exceeds Solana's transaction limit", async () => {
+    const connection = new Connection(config.rpcUrl);
+    const simulate = vi.spyOn(connection, "simulateTransaction");
+    const oversizedBuild = buildFixtureWithDataSize(1300);
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(quoteFixture))
+      .mockResolvedValueOnce(Response.json(oversizedBuild))
+      .mockResolvedValueOnce(Response.json(quoteFixture))
+      .mockResolvedValueOnce(Response.json(oversizedBuild));
+
+    await expect(simulateLiveExit({
+      mint,
+      report: { ...exitReport, tokenAddress: mint },
+      config,
+      connection,
+      state: { trades: [] },
+      dependencies: {
+        readBalance: async () => 1_000_000n,
+        quote: (token, amount, slippage, executionConfig) =>
+          quoteExit(token, amount, slippage, executionConfig, fetchImpl),
+        build: (quote, wallet, executionConfig, _fetch, buildOptions) =>
+          buildExitTx(quote, wallet, executionConfig, fetchImpl, buildOptions),
+      },
+    })).rejects.toThrow("Built exit transaction exceeds Solana's 1232-byte transaction limit");
+
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(new URL(fetchImpl.mock.calls[3]![0].toString()).searchParams.get("maxAccounts"))
+      .toBe("32");
+    expect(simulate).not.toHaveBeenCalled();
   });
 });

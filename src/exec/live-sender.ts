@@ -2,15 +2,11 @@ import bs58 from "bs58";
 import {
   Connection,
   Keypair,
-  PublicKey,
-  TransactionInstruction,
-  TransactionMessage,
-  VersionedTransaction,
 } from "@solana/web3.js";
 import type { BuiltExitTransaction } from "./jupiter.js";
+import { createMemoOnlyTransaction } from "./jupiter.js";
 import type { LiveExitResult } from "./execute.js";
-
-const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+import { MAX_MEMO_BYTES } from "./report.js";
 
 export function createLiveSender(
   connection: Connection,
@@ -22,6 +18,9 @@ export function createLiveSender(
   afterSwapConfirmed: (signature: string) => Promise<void>,
 ) => Promise<LiveExitResult> {
   return async (built, secret, memo, afterSwapConfirmed) => {
+    if (Buffer.byteLength(memo, "utf8") > MAX_MEMO_BYTES) {
+      throw new Error("Exit memo exceeds the documented 566-byte Memo program limit");
+    }
     let signer: Keypair | undefined;
     let secretBytes: Uint8Array | undefined;
     let confirmedSwapSignature: string | undefined;
@@ -52,22 +51,12 @@ export function createLiveSender(
       confirmedSwapSignature = signature;
       await afterSwapConfirmed(signature);
 
-      const memoInstruction = new TransactionInstruction({
-        programId: MEMO_PROGRAM_ID,
-        keys: [],
-        data: Buffer.from(memo, "utf8"),
-      });
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-      const memoTransaction = new VersionedTransaction(
-        new TransactionMessage({
-          payerKey: signer.publicKey,
-          recentBlockhash: blockhash,
-          instructions: [memoInstruction],
-        }).compileToV0Message(),
+      const memoTransaction = createMemoOnlyTransaction(
+        signer.publicKey,
+        blockhash,
+        memo,
       );
-      if (memoTransaction.serialize().byteLength > 1232) {
-        throw new Error("Memo transaction exceeds Solana's 1232-byte transaction limit");
-      }
       const simulation = await connection.simulateTransaction(memoTransaction, {
         sigVerify: false,
         replaceRecentBlockhash: true,

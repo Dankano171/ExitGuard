@@ -12,6 +12,7 @@ import bs58 from "bs58";
 import { z } from "zod";
 import { evidenced, type Evidence } from "../evidence/evidence.js";
 import type { ExecutionConfig } from "./guards.js";
+import { MAX_MEMO_BYTES } from "./report.js";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const JUPITER_BASE_URL = "https://api.jup.ag";
@@ -122,6 +123,13 @@ export interface TransactionSimulation {
   unitsConsumed: number | null;
 }
 
+export class TransactionSizeError extends Error {
+  constructor(description: string) {
+    super(`${description} exceeds Solana's 1232-byte transaction limit`);
+    this.name = "TransactionSizeError";
+  }
+}
+
 export async function quoteExit(
   mint: string,
   amountRaw: string,
@@ -207,20 +215,31 @@ export async function buildExitTx(
   config: Pick<ExecutionConfig, "jupiterApiKey"> &
     Partial<Pick<ExecutionConfig, "maxComputeUnitPriceMicroLamports">> = jupiterConfigFromEnv(),
   fetchImpl: typeof fetch = fetch,
+  options: { maxAccounts?: number } = {},
 ): Promise<BuiltExitTransaction> {
   const maxComputeUnitPrice = config.maxComputeUnitPriceMicroLamports ?? 0;
   if (!Number.isSafeInteger(maxComputeUnitPrice) || maxComputeUnitPrice < 0) {
     throw new Error("Maximum compute unit price must be a non-negative safe integer");
   }
+  if (
+    options.maxAccounts !== undefined &&
+    (!Number.isInteger(options.maxAccounts) || options.maxAccounts < 1 || options.maxAccounts > 64)
+  ) {
+    throw new Error("Jupiter maxAccounts must be an integer from 1 to 64");
+  }
   const endpoint = "/swap/v2/build";
-  const body = await getJupiterJson(endpoint, {
+  const requestParams = {
     inputMint: quote.mint,
     outputMint: USDC_MINT,
     amount: quote.amountRaw,
     taker: userPubkey,
     slippageBps: String(quote.slippageBps),
     transactionVersion: "0",
-  }, config.jupiterApiKey, fetchImpl);
+    ...(options.maxAccounts === undefined
+      ? {}
+      : { maxAccounts: String(options.maxAccounts) }),
+  };
+  const body = await getJupiterJson(endpoint, requestParams, config.jupiterApiKey, fetchImpl);
   const parsed = buildSchema.safeParse(body);
   if (!parsed.success) throw new Error("Jupiter /swap/v2/build response has an invalid documented shape");
   const build = parsed.data;
@@ -257,8 +276,7 @@ export async function buildExitTx(
     lookupTables,
     MAX_COMPUTE_UNITS,
   );
-  const size = transaction.serialize().byteLength;
-  if (size > 1232) throw new Error("Built exit transaction exceeds Solana's 1232-byte transaction limit");
+  assertTransactionFits(transaction, "Built exit transaction");
 
   const rawImpact = Number(build.priceImpactPct);
   if (!Number.isFinite(rawImpact)) throw new Error("Jupiter build response has invalid priceImpactPct");
@@ -271,6 +289,9 @@ export async function buildExitTx(
       amount: quote.amountRaw,
       taker: userPubkey,
       slippageBps: String(quote.slippageBps),
+      ...(options.maxAccounts === undefined
+        ? {}
+        : { maxAccounts: String(options.maxAccounts) }),
     },
     fetchedAt,
   };
@@ -330,9 +351,7 @@ export function finalizeExitTx(
     built.lookupTables,
     computeUnitLimit,
   );
-  if (transaction.serialize().byteLength > 1232) {
-    throw new Error("Final exit transaction exceeds Solana's 1232-byte transaction limit");
-  }
+  assertTransactionFits(transaction, "Final exit transaction");
   return { ...built, transaction };
 }
 
@@ -340,7 +359,7 @@ export function appendMemoInstruction(
   built: BuiltExitTransaction,
   memo: string,
 ): BuiltExitTransaction {
-  if (Buffer.byteLength(memo, "utf8") > 566) {
+  if (Buffer.byteLength(memo, "utf8") > MAX_MEMO_BYTES) {
     throw new Error("Exit memo exceeds the documented 566-byte Memo program limit");
   }
   const memoInstruction = new TransactionInstruction({
@@ -356,10 +375,66 @@ export function appendMemoInstruction(
     built.lookupTables,
     MAX_COMPUTE_UNITS,
   );
-  if (transaction.serialize().byteLength > 1232) {
-    throw new Error("Built exit transaction with evidence memo exceeds Solana's 1232-byte transaction limit");
-  }
+  assertTransactionFits(transaction, "Built exit transaction with evidence memo");
   return { ...built, instructions, transaction };
+}
+
+export function createMemoOnlyTransaction(
+  payer: PublicKey,
+  recentBlockhash: string,
+  memo: string,
+): VersionedTransaction {
+  if (Buffer.byteLength(memo, "utf8") > MAX_MEMO_BYTES) {
+    throw new Error("Exit memo exceeds the documented 566-byte Memo program limit");
+  }
+  const transaction = new VersionedTransaction(
+    new TransactionMessage({
+      payerKey: payer,
+      recentBlockhash,
+      instructions: [createMemoInstruction(memo)],
+    }).compileToV0Message(),
+  );
+  assertTransactionFits(transaction, "Memo-only transaction");
+  return transaction;
+}
+
+export function transactionSizeBytes(transaction: VersionedTransaction): number {
+  const message = transaction.message;
+  if (!("addressTableLookups" in message)) {
+    throw new Error("Expected a versioned Solana transaction message");
+  }
+
+  const messageBytes =
+    1 +
+    3 +
+    shortVecLength(message.staticAccountKeys.length) +
+    message.staticAccountKeys.length * 32 +
+    32 +
+    shortVecLength(message.compiledInstructions.length) +
+    message.compiledInstructions.reduce(
+      (total, instruction) =>
+        total +
+        1 +
+        shortVecLength(instruction.accountKeyIndexes.length) +
+        instruction.accountKeyIndexes.length +
+        shortVecLength(instruction.data.length) +
+        instruction.data.length,
+      0,
+    ) +
+    shortVecLength(message.addressTableLookups.length) +
+    message.addressTableLookups.reduce(
+      (total, lookup) =>
+        total +
+        32 +
+        shortVecLength(lookup.writableIndexes.length) +
+        lookup.writableIndexes.length +
+        shortVecLength(lookup.readonlyIndexes.length) +
+        lookup.readonlyIndexes.length,
+      0,
+    );
+  return shortVecLength(transaction.signatures.length) +
+    transaction.signatures.length * 64 +
+    messageBytes;
 }
 
 export async function simulateTx(
@@ -490,6 +565,31 @@ function makeTransaction(
     ],
   }).compileToV0Message(lookupTables);
   return new VersionedTransaction(message);
+}
+
+function createMemoInstruction(memo: string): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: MEMO_PROGRAM_ID,
+    keys: [],
+    data: Buffer.from(memo, "utf8"),
+  });
+}
+
+function assertTransactionFits(
+  transaction: VersionedTransaction,
+  description: string,
+): void {
+  if (transactionSizeBytes(transaction) > 1232) throw new TransactionSizeError(description);
+}
+
+function shortVecLength(value: number): number {
+  let remaining = value;
+  let length = 1;
+  while (remaining >= 0x80) {
+    remaining = Math.floor(remaining / 0x80);
+    length += 1;
+  }
+  return length;
 }
 
 function loadLookupTables(

@@ -96,9 +96,6 @@ export async function executeExit(
 
   const secret = options.loadSecret();
   if (!secret) throw new Error("Missing AGENT_WALLET_SECRET");
-  const endpoints = options.report.evidence
-    .map((item) => item.endpoint)
-    .filter((endpoint) => endpoint.startsWith("/onchain/"));
   const serializedReport = serializeEvidenceReport(
     options.report,
     "0.1.0",
@@ -109,7 +106,6 @@ export async function executeExit(
     options.mint,
     options.report.verdict,
     evidenceHash,
-    endpoints,
   );
   let reportPath = "";
   let sent: LiveExitResult;

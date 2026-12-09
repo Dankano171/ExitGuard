@@ -25,13 +25,16 @@ describe("createLiveSender", () => {
       events.push("send");
       return "mock-signature";
     });
-    vi.spyOn(rpc, "confirmTransaction").mockResolvedValue({
-      context: { slot: 1 },
-      value: { err: null },
+    vi.spyOn(rpc, "confirmTransaction").mockImplementation(async () => {
+      events.push("confirm");
+      return { context: { slot: 1 }, value: { err: null } };
     });
-    vi.spyOn(rpc, "getLatestBlockhash").mockResolvedValue({
-      blockhash: signer.publicKey.toBase58(),
-      lastValidBlockHeight: 100,
+    vi.spyOn(rpc, "getLatestBlockhash").mockImplementation(async () => {
+      events.push("blockhash");
+      return {
+        blockhash: signer.publicKey.toBase58(),
+        lastValidBlockHeight: 100,
+      };
     });
 
     const transaction = new VersionedTransaction(
@@ -68,7 +71,15 @@ describe("createLiveSender", () => {
 
     expect(result.signature).toBe("mock-signature");
     expect(result.memoSignature).toBe("mock-signature");
-    expect(events).toEqual(["simulate", "send", "simulate", "send"]);
+    expect(events).toEqual([
+      "simulate",
+      "send",
+      "confirm",
+      "blockhash",
+      "simulate",
+      "send",
+      "confirm",
+    ]);
     expect(afterSwapConfirmed).toHaveBeenCalledOnce();
   });
 

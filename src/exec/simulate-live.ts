@@ -8,16 +8,18 @@ import { assessExitGates } from "./guards.js";
 import { createMemoMessage, hashReport, serializeEvidenceReport } from "./report.js";
 import { ExecutionStateStore } from "./state-store.js";
 import {
-  appendMemoInstruction,
   buildExitTx,
+  createMemoOnlyTransaction,
   finalizeExitTx,
   quoteExit,
   readMintBalanceRaw,
   simulateTx,
+  transactionSizeBytes,
   type BuiltExitTransaction,
   type ExitQuote,
   type TransactionSimulation,
 } from "./jupiter.js";
+import { prepareExitTransaction } from "./transaction-plan.js";
 
 export interface LiveSimulationResult {
   status: "simulated" | "blocked";
@@ -27,6 +29,10 @@ export interface LiveSimulationResult {
   quote?: ExitQuote;
   built?: BuiltExitTransaction;
   simulation?: TransactionSimulation;
+  memoSimulation?: TransactionSimulation;
+  memoSeparate: boolean;
+  transactionSizeBytes?: number;
+  memoTransactionSizeBytes?: number;
   evidenceHash?: string;
 }
 
@@ -116,38 +122,41 @@ export async function simulateLiveExit(
       actual: "not run: wallet has no token balance",
       limit: "successful simulation",
     });
-    return { status: "blocked", checks, evidence, balanceRaw: balanceRaw.toString() };
+    return {
+      status: "blocked",
+      checks,
+      evidence,
+      balanceRaw: balanceRaw.toString(),
+      memoSeparate: false,
+    };
   }
 
-  const quote = await dependencies.quote(
-    options.mint,
-    balanceRaw.toString(),
-    options.config.maxSlippageBps,
-    options.config,
-  );
-  const builtWithoutMemo = await dependencies.build(
-    quote,
-    options.config.walletPubkey,
-    options.config,
-  );
   const serializedReport = serializeEvidenceReport(options.report, "0.1.0");
   const evidenceHash = hashReport(serializedReport);
-  const onchainEndpoints = options.report.evidence
-    .map((item) => item.endpoint)
-    .filter((endpoint) => endpoint.startsWith("/onchain/"));
   const memo = createMemoMessage(
     "0.1.0",
     options.mint,
     options.report.verdict,
     evidenceHash,
-    onchainEndpoints,
   );
-  const builtWithMemo = appendMemoInstruction(builtWithoutMemo, memo);
+  const plan = await prepareExitTransaction({
+    mint: options.mint,
+    amountRaw: balanceRaw.toString(),
+    slippageBps: options.config.maxSlippageBps,
+    userPubkey: options.config.walletPubkey,
+    config: options.config,
+    memo,
+    dependencies: {
+      quote: dependencies.quote,
+      build: dependencies.build,
+    },
+  });
+  const { quote, built: plannedTransaction } = plan;
   const firstSimulation = await dependencies.simulate(
-    builtWithMemo.transaction,
+    plannedTransaction.transaction,
     options.connection,
   );
-  let built = builtWithMemo;
+  let built = plannedTransaction;
   let simulation = firstSimulation;
   if (firstSimulation.ok) {
     if (
@@ -161,14 +170,28 @@ export async function simulateLiveExit(
         unitsConsumed: null,
       };
     } else {
-      built = finalizeExitTx(builtWithMemo, firstSimulation.unitsConsumed);
+      built = finalizeExitTx(plannedTransaction, firstSimulation.unitsConsumed);
       simulation = await dependencies.simulate(built.transaction, options.connection);
     }
   }
 
+  let memoSimulation: TransactionSimulation | undefined;
+  let memoTransactionSize: number | undefined;
+  if (plan.memoSeparate && simulation.ok) {
+    const memoTransaction = createMemoOnlyTransaction(
+      built.payer,
+      built.recentBlockhash,
+      memo,
+    );
+    memoTransactionSize = transactionSizeBytes(memoTransaction);
+    memoSimulation = await dependencies.simulate(memoTransaction, options.connection);
+  }
+
   const validUnitsConsumed = simulation.unitsConsumed !== null &&
     Number.isSafeInteger(simulation.unitsConsumed) && simulation.unitsConsumed >= 0;
-  const simulationPassed = simulation.ok && validUnitsConsumed;
+  const simulationPassed = simulation.ok &&
+    validUnitsConsumed &&
+    (!plan.memoSeparate || memoSimulation?.ok === true);
   const checks = assessExitGates({
     report: options.report,
     mint: options.mint,
@@ -194,6 +217,16 @@ export async function simulateLiveExit(
     actual: simulationPassed ? simulation.unitsConsumed! : "failed or unavailable",
     limit: "successful simulation",
   });
+  if (plan.memoSeparate) {
+    checks.push({
+      name: "separate evidence memo simulation succeeded",
+      passed: memoSimulation?.ok === true,
+      actual: memoSimulation?.ok ? "success" : "failed or unavailable",
+      limit: "success",
+    });
+  }
+
+  const finalTransactionSize = transactionSizeBytes(built.transaction);
 
   evidence.push(
     ...quote.evidence,
@@ -215,7 +248,30 @@ export async function simulateLiveExit(
       appliedValue: built.computeUnitPriceMicroLamports,
       maximum: options.config.maxComputeUnitPriceMicroLamports,
     }, "/computeUnitPriceMicroLamports"),
+    evidenceFor({
+      endpoint: "internal:solana-transaction-size",
+      paramsWithoutKey: { kind: "swap" },
+      fetchedAt: now.toISOString(),
+    }, finalTransactionSize, "/serializedByteLength"),
   );
+  if (memoTransactionSize !== undefined) {
+    evidence.push(evidenceFor({
+      endpoint: "internal:solana-transaction-size",
+      paramsWithoutKey: { kind: "memo-only" },
+      fetchedAt: now.toISOString(),
+    }, memoTransactionSize, "/serializedByteLength"));
+  }
+  if (memoSimulation) {
+    evidence.push(evidenceFor({
+      endpoint: "solana-rpc:simulateTransaction",
+      paramsWithoutKey: {
+        replaceRecentBlockhash: "true",
+        sigVerify: "false",
+        kind: "memo-only",
+      },
+      fetchedAt: new Date().toISOString(),
+    }, memoSimulation.unitsConsumed, "/value/unitsConsumed"));
+  }
 
   return {
     status: simulationPassed ? "simulated" : "blocked",
@@ -225,6 +281,10 @@ export async function simulateLiveExit(
     quote,
     built,
     simulation,
+    ...(memoSimulation === undefined ? {} : { memoSimulation }),
+    memoSeparate: plan.memoSeparate,
+    transactionSizeBytes: finalTransactionSize,
+    ...(memoTransactionSize === undefined ? {} : { memoTransactionSizeBytes: memoTransactionSize }),
     evidenceHash,
   };
 }

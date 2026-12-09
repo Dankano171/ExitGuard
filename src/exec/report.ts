@@ -11,6 +11,9 @@ export interface ExitEvidenceReport {
   evidence: Evidence[];
 }
 
+export const MAX_MEMO_BYTES = 566;
+export const COMPACT_MEMO_BYTES = 160;
+
 export function serializeEvidenceReport(report: RiskReport, version: string): string {
   const output: ExitEvidenceReport = {
     version,
@@ -59,17 +62,16 @@ export function createMemoMessage(
   mint: string,
   verdict: string,
   evidenceHash: string,
-  endpoints: string[],
 ): string {
-  const uniqueEndpoints = [...new Set(endpoints)];
-  const message = [
-    `ExitGuard ${version}`,
-    `mint=${mint}`,
-    `verdict=${verdict}`,
-    `evidence_sha256=${evidenceHash}`,
-    `endpoints=${uniqueEndpoints.join(",")}`,
-  ].join("\n");
-  if (Buffer.byteLength(message, "utf8") > 566) {
+  if (!/^[a-f0-9]{64}$/i.test(evidenceHash)) {
+    throw new Error("Exit memo requires a full SHA-256 evidence hash");
+  }
+  const message = [version, mint.slice(0, 8), verdict, evidenceHash].join("|");
+  const byteLength = Buffer.byteLength(message, "utf8");
+  if (byteLength > COMPACT_MEMO_BYTES) {
+    throw new Error("Compact exit memo exceeds the 160-byte limit");
+  }
+  if (byteLength > MAX_MEMO_BYTES) {
     throw new Error("Exit memo exceeds the documented 566-byte Memo program limit");
   }
   return message;

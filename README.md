@@ -66,7 +66,7 @@ npm run check -- <mint>
    npm run simulate-live -- <mint>
    ```
 
-The command uses live CoinGecko, Jupiter `/order` and `/build`, and Solana RPC simulation; it appends the evidence-hash Memo instruction and prints the gate trace, `unitsConsumed`, Jupiter `outAmount`, and `priceImpactPct`. It never loads a wallet secret, signs, or sends—even if `EXECUTE_LIVE=true`. The checked-in Jupiter response fixtures are used only by offline unit tests. RPC/provider simulation behavior has not been live-demonstrated.
+The command uses live CoinGecko, Jupiter `/order` and `/build`, and Solana RPC simulation. Its compact pipe-delimited Memo is `version|mint-prefix|verdict|full-evidence-SHA-256` and is limited to 160 UTF-8 bytes; the separate 566-byte limit remains the Memo program's upper bound. The command prints the gate trace, final transaction size, `unitsConsumed`, Jupiter `outAmount`, and `priceImpactPct`. If the swap plus compact Memo is still too large after one refreshed `/order` and `/build` retry using the documented lower `maxAccounts=32`, it simulates the swap without the Memo and a separate memo-only transaction. The live executor sends that memo-only transaction only after the swap confirms. Full evidence JSON remains in the off-chain report. `maxAccounts` is supported by `/build`, not `/order`, so the refreshed `/order` uses its documented parameters without that option. The command never loads a wallet secret, signs, or sends—even if `EXECUTE_LIVE=true`. The checked-in Jupiter response fixtures are used only by offline unit tests. RPC/provider simulation behavior has not been live-demonstrated.
 
 ## How CoinGecko API is used
 
@@ -90,9 +90,9 @@ The WebSocket OnchainOHLCV script and stream fields are honest partial/unverifie
 
 - CoinGecko onchain endpoints supply Solana mint, holder, pool, concentration, and liquidity data. The onchain poller stores snapshots under `.exitguard/`.
 - Jupiter Swap V2 `/order` supplies a quote. Jupiter `/build` supplies the raw transaction instructions. `JUPITER_API_KEY` is sent only as `x-api-key`.
-- `npm run simulate-live -- <mint>` runs live position checks, risk evaluation, Jupiter quote/build requests, and an unsigned Solana RPC `simulateTransaction`. It requests `replaceRecentBlockhash: true` and `sigVerify: false`, appends the evidence-hash Memo instruction, and applies a compute-unit limit of 1.2x simulated usage capped at 1,400,000 units. The default `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS=0` clamps the priority fee to zero.
+- `npm run simulate-live -- <mint>` runs live position checks, risk evaluation, Jupiter quote/build requests, and unsigned Solana RPC `simulateTransaction`. It requests `replaceRecentBlockhash: true` and `sigVerify: false`, prefers the compact evidence-hash Memo in the swap transaction, and falls back to simulating a memo-only transaction if needed after one smaller-route retry. It applies a compute-unit limit of 1.2x simulated usage capped at 1,400,000 units. The default `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS=0` clamps the priority fee to zero.
 - `simulate-live` is strictly simulation-only and never loads a wallet secret, signs, or sends, regardless of `EXECUTE_LIVE`. The separate `npm run guard -- <mint>` command is the gated live-send path.
-- A confirmed swap can generate an SPL Memo transaction containing the ExitGuard version, mint, verdict, SHA-256 of the full evidence JSON, and endpoint paths.
+- A confirmed swap is followed by a separate SPL Memo-only transaction containing `version|mint-prefix|verdict|full-evidence-SHA-256`. The full evidence JSON stays in the off-chain report; the generated memo is at most 160 UTF-8 bytes, within the 566-byte program cap.
 - Live execution expects a dedicated `AGENT_WALLET_PUBKEY` and loads `AGENT_WALLET_SECRET` only in the live-send path.
 
 The quote/test and fixture-backed build/simulation paths are implemented and have unit tests. Jupiter live quote probing has been verified for one mint. Live Jupiter builds, wallet-balance checks, and RPC simulation remain unverified; live sends, memo sends, and final confirmation have not been demonstrated.
@@ -114,7 +114,7 @@ Live execution is dry-run by default. The executor refuses unless every applicab
 
 Required safe configuration also includes `SOLANA_RPC_URL`, `AGENT_WALLET_PUBKEY`, and `AGENT_WALLET_SECRET` for an actually enabled live send. The secret is read only inside the live-send path, never logged or persisted. CoinGecko, Jupiter, wallet, and execution environment variables are secrets-only; CI polls never receive wallet secrets or execute-live authorization.
 
-Numeric guards are fail closed. A missing, non-finite, negative, or wrongly shaped numeric value refuses the operation. Absolute price-impact comparison is used for the impact gate. Stop-file presence, missing holdings, cooldown failure, daily-limit failure, and missing configuration all block execution. The memo is limited to 566 UTF-8 bytes.
+Numeric guards are fail closed. A missing, non-finite, negative, or wrongly shaped numeric value refuses the operation. Absolute price-impact comparison is used for the impact gate. Stop-file presence, missing holdings, cooldown failure, daily-limit failure, and missing configuration all block execution. The default compact memo is capped at 160 UTF-8 bytes; all memo transactions enforce the 566-byte program limit.
 
 ## Risk engine rules
 

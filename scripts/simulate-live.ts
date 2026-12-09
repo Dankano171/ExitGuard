@@ -1,6 +1,7 @@
 import { Connection } from "@solana/web3.js";
 import { loadDotEnvVariables } from "../src/config/env.js";
 import { renderEvidenceTrace } from "../src/evidence/evidence.js";
+import { sanitizeDebugStack } from "../src/exec/debug.js";
 import { executionConfigFromEnv } from "../src/exec/guards.js";
 import { simulateLiveExit } from "../src/exec/simulate-live.js";
 import { renderCompactReport } from "../src/risk/format.js";
@@ -25,10 +26,12 @@ const SIMULATION_ENV_NAMES = [
 ] as const;
 
 async function main(): Promise<void> {
-  const mint = process.argv[2];
-  if (!mint || process.argv.length > 3) {
-    throw new Error("Usage: npm run simulate-live -- <mint>");
+  const args = process.argv.slice(2);
+  const mintArgs = args.filter((arg) => arg !== "--debug");
+  if (mintArgs.length !== 1) {
+    throw new Error("Usage: npm run simulate-live -- <mint> [--debug]");
   }
+  const mint = mintArgs[0]!;
 
   await loadDotEnvVariables(SIMULATION_ENV_NAMES);
   const config = executionConfigFromEnv();
@@ -76,6 +79,33 @@ async function main(): Promise<void> {
   } else {
     console.log("Simulated unitsConsumed: not available; no transaction was simulated.");
   }
+  const swapSizeEvidence = result.evidence.find((item) =>
+    item.endpoint === "internal:solana-transaction-size" &&
+    item.paramsWithoutKey.kind === "swap"
+  );
+  if (result.transactionSizeBytes !== undefined && swapSizeEvidence) {
+    console.log(
+      `Final transaction size: ${result.transactionSizeBytes} bytes | ` +
+      `${swapSizeEvidence.endpoint} @${swapSizeEvidence.fetchedAt} ` +
+      `${swapSizeEvidence.jsonPointer} rawValue=${String(swapSizeEvidence.rawValue)}`,
+    );
+  }
+  if (result.memoSeparate) {
+    console.log("Evidence memo mode: separate memo-only transaction after swap confirmation.");
+  }
+  if (result.memoTransactionSizeBytes !== undefined) {
+    const memoSizeEvidence = result.evidence.find((item) =>
+      item.endpoint === "internal:solana-transaction-size" &&
+      item.paramsWithoutKey.kind === "memo-only"
+    );
+    if (memoSizeEvidence) {
+      console.log(
+        `Memo-only transaction size: ${result.memoTransactionSizeBytes} bytes | ` +
+        `${memoSizeEvidence.endpoint} @${memoSizeEvidence.fetchedAt} ` +
+        `${memoSizeEvidence.jsonPointer} rawValue=${String(memoSizeEvidence.rawValue)}`,
+      );
+    }
+  }
   console.log(
     `CoinGecko requests used: ${checked.requestsUsed.value} | ` +
     `${checked.requestsUsed.evidence[0]?.endpoint ?? "unknown"} ` +
@@ -90,6 +120,10 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : "Live simulation failed");
+  if (process.argv.includes("--debug")) {
+    console.error(sanitizeDebugStack(error));
+  } else {
+    console.error(error instanceof Error ? error.message : "Live simulation failed");
+  }
   process.exitCode = 1;
 });

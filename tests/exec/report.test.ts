@@ -38,17 +38,16 @@ describe("evidence report and memo", () => {
     }
   });
 
-  it("keeps the memo below the documented 566-byte limit", () => {
+  it("creates a compact pipe-delimited memo with the full evidence hash", () => {
     const message = createMemoMessage(
       "0.1.0",
       "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
       "EXIT",
       "a".repeat(64),
-      ["/onchain/networks/solana/tokens/{address}/top_holders"],
     );
-    expect(Buffer.byteLength(message, "utf8")).toBeLessThanOrEqual(566);
-    expect(message).toContain("evidence_sha256=");
-    expect(() => createMemoMessage("0.1.0", "mint", "EXIT", "hash", ["x".repeat(600)]))
-      .toThrow(/566-byte/);
+    expect(message).toBe("0.1.0|Dfh5DzRg|EXIT|" + "a".repeat(64));
+    expect(Buffer.byteLength(message, "utf8")).toBeLessThanOrEqual(160);
+    expect(() => createMemoMessage("0.1.0", "mint", "EXIT", "not-a-hash"))
+      .toThrow(/full SHA-256/);
   });
 });
