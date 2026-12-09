@@ -139,7 +139,9 @@ h3 { margin: .25rem 0; font-size: 1.05rem; }
 .executor-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .8rem 0; }
 .executor-preview-controls label { color: var(--muted); font-size: .75rem; }
 .executor-preview-controls select { min-width: min(100%, 20rem); flex: 1 1 16rem; }
-.preview-mode-button.active { border-color: var(--data); background: color-mix(in srgb, var(--data) 14%, var(--surface-raised)); }
+.preview-mode-button[aria-pressed="true"] { border: 2px solid var(--data); background: color-mix(in srgb, var(--data) 20%, var(--surface-raised)); color: var(--data); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--data) 35%, transparent); font-weight: 800; }
+.preview-mode-button[aria-pressed="true"]::after { margin-left: .4rem; content: "· ACTIVE"; font-size: .65em; letter-spacing: .06em; }
+.badge[hidden] { display: none; }
 .live-preview-item { grid-template-columns: minmax(0, 1fr) auto; }
 .live-preview-item .gate-copy p { margin: .15rem 0; overflow-wrap: anywhere; }
 .public-wallet-note { color: var(--muted); font-size: .72rem; }

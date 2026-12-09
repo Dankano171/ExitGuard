@@ -415,9 +415,14 @@ describe("static web data export", () => {
     expect(app).toContain("No live quote cached; run npm run simulate-live -- ${esc(address)}");
     expect(app).toContain('preview.snapshotEvaluation.verdict === "EXIT"');
     expect(app).toContain('let executorMode = "live-watchlist";');
+    expect(app).toContain("Array.isArray(summary?.executorPreviews)");
+    expect(app).toContain("Live previews unavailable until the next poll export");
+    expect(app).toContain('executorMintSelect.disabled = previews.length === 0;');
     expect(app).toContain("LIVE SNAPSHOT");
     expect(app).toContain("SYNTHETIC");
     expect(html).toContain("DRY-RUN / NO TRANSACTION SENT");
+    expect(css).toContain('.preview-mode-button[aria-pressed="true"]');
+    expect(css).toContain(".badge[hidden] { display: none; }");
     expect(app).toContain('class="locked-badge">LOCKED</span>');
     expect(app).toContain("SYNTHETIC ENGINE LOG");
     expect(app).toContain("Holders 72h:");

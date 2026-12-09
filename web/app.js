@@ -667,16 +667,25 @@
   }
 
   function renderLiveExecutorPreview() {
-    const previews = summary?.executorPreviews ?? [];
+    const previews = Array.isArray(summary?.executorPreviews)
+      ? summary.executorPreviews
+      : [];
     const preview = previews.find((item) => item.tokenAddress === executorMintSelect.value);
     executorLiveBadge.hidden = false;
     executorSyntheticBadge.hidden = true;
+
+    if (!previews.length) {
+      executorPreviewCopy.textContent = "Live previews unavailable until the next poll export.";
+      gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
+      dryRunLog.textContent = "LIVE SNAPSHOT · Live previews unavailable until the next poll export.";
+      return;
+    }
+
     executorPreviewCopy.textContent =
       "Simulation checks transaction mechanics only; this preview is simulated against a public holder wallet, not a real position. No transaction is sent.";
-
     if (!preview) {
-      gateTarget.innerHTML = '<li class="empty-state">No watched mints are available in this export.</li>';
-      dryRunLog.textContent = "LIVE SNAPSHOT · no watched mint preview is available.";
+      gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
+      dryRunLog.textContent = "LIVE SNAPSHOT · Live previews unavailable until the next poll export.";
       return;
     }
 
@@ -705,7 +714,12 @@
   }
 
   function initializeExecutorPreview() {
-    const previews = summary?.executorPreviews ?? [];
+    const previews = Array.isArray(summary?.executorPreviews)
+      ? summary.executorPreviews.filter((preview) =>
+        preview && typeof preview.tokenAddress === "string" &&
+        preview.snapshotEvaluation && typeof preview.snapshotEvaluation.verdict === "string"
+      )
+      : [];
     executorMintSelect.innerHTML = previews.map((preview) =>
       `<option value="${esc(preview.tokenAddress)}">${esc(preview.tokenAddress)}</option>`
     ).join("");
@@ -714,6 +728,7 @@
     ) ?? previews[0];
     if (defaultPreview) executorMintSelect.value = defaultPreview.tokenAddress;
     executorMintSelect.disabled = previews.length === 0;
+    executorMintSelect.setAttribute("aria-disabled", previews.length === 0 ? "true" : "false");
   }
 
   function setExecutorMode(mode) {
@@ -731,6 +746,8 @@
     } else {
       executorLiveBadge.hidden = true;
       executorSyntheticBadge.hidden = false;
+      gateTarget.innerHTML = "";
+      dryRunLog.textContent = "";
       executorPreviewCopy.textContent =
         "A mocked quote is checked against the safety gates for the selected replay point. Every displayed amount and gate result is SYNTHETIC; live execution remains locked.";
       renderReplay();
