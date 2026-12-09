@@ -25,6 +25,7 @@
   const replayTarget = document.querySelector("#replay-view");
   const timelineTarget = document.querySelector("#timeline-list");
   const gateTarget = document.querySelector("#gate-list");
+  const gateTraceSummary = document.querySelector("#gate-trace-summary");
   const dryRunLog = document.querySelector("#dry-run-log");
   const executorMintSelect = document.querySelector("#executor-mint-select");
   const executorMintLabel = document.querySelector("#executor-mint-label");
@@ -637,6 +638,7 @@
 
   function renderGates(event) {
     if (executorMode !== "synthetic-replay") return;
+    gateTraceSummary.textContent = "Dry-run gate trace (SYNTHETIC) – tap to expand";
     const gates = syntheticGateResults(event);
     const timestamp = event?.timestamp ?? "synthetic timeline unavailable";
     const failures = gates.filter((gate) => !gate.passed && !gate.locked).map((gate) => gate.label);
@@ -666,6 +668,20 @@
     return `${hours}h ${remaining}m old`;
   }
 
+  function liveGateTraceLines(preview) {
+    const gates = preview?.simulation?.gateResults ?? preview?.gateResults;
+    if (!Array.isArray(gates) || gates.length === 0) return null;
+    const validGates = gates.filter((gate) =>
+      gate && typeof gate.name === "string" && typeof gate.passed === "boolean"
+    );
+    if (!validGates.length) return null;
+    return validGates.map((gate) => {
+      const actual = Object.hasOwn(gate, "actual") ? ` · actual=${String(gate.actual)}` : "";
+      const limit = Object.hasOwn(gate, "limit") ? ` · limit=${String(gate.limit)}` : "";
+      return `[${gate.passed ? "PASS" : "FAIL"}] ${gate.name}${actual}${limit}`;
+    });
+  }
+
   function renderLiveExecutorPreview() {
     const previews = Array.isArray(summary?.executorPreviews)
       ? summary.executorPreviews
@@ -673,11 +689,12 @@
     const preview = previews.find((item) => item.tokenAddress === executorMintSelect.value);
     executorLiveBadge.hidden = false;
     executorSyntheticBadge.hidden = true;
+    gateTraceSummary.textContent = "Dry-run gate trace (LIVE SNAPSHOT) – tap to expand";
 
     if (!previews.length) {
       executorPreviewCopy.textContent = "Live previews unavailable until the next poll export.";
       gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
-      dryRunLog.textContent = "LIVE SNAPSHOT · Live previews unavailable until the next poll export.";
+      dryRunLog.textContent = "No gate trace available for this mint; run simulate-live";
       return;
     }
 
@@ -693,24 +710,25 @@
     const evaluation = preview.snapshotEvaluation;
     const simulation = preview.simulation;
     const displayAddress = `${address.slice(0, 4)}…${address.slice(-4)}`;
+    const traceLines = liveGateTraceLines(preview);
     const content = simulation
       ? `<p>Simulation: <strong>${esc(simulation.simulationVerdict)}</strong> · Live-send status: <strong>${esc(simulation.liveSendStatus)}</strong></p>
         <p>Simulation timestamp: <time datetime="${esc(simulation.timestamp)}">${esc(simulation.timestamp)}</time> · ${esc(formatSimulationAge(simulation.ageMinutes))}</p>
         <p>Simulation risk verdict (informational): ${esc(simulation.riskVerdictInformational)}</p>
         <p class="public-wallet-note">simulated against a public holder wallet, not a real position</p>`
-      : `<p>No live quote cached; run npm run simulate-live -- ${esc(address)}</p>`;
+      : `<div class="live-quote-missing">
+          <p>No live quote cached for ${esc(address.slice(0, 6))}…${esc(address.slice(-4))}.</p>
+          <p>Run the simulation command below to cache a quote:</p>
+          <pre class="copy-command"><code>${esc(`npm run simulate-live -- ${address}`)}</code></pre>
+          <button type="button" class="copy-command-button" data-copy-command="${esc(`npm run simulate-live -- ${address}`)}>Copy command</button>
+        </div>`;
     gateTarget.innerHTML = `<li class="gate-result-banner locked"><strong>Latest snapshot evaluation: ${esc(evaluation.verdict)}</strong>
       <span>${esc(displayAddress)} · <time datetime="${esc(evaluation.timestamp)}">${esc(evaluation.timestamp)}</time></span></li>
-      <li class="gate-item live-preview-item"><div class="gate-copy">${content}</div><span class="locked-badge">DRY-RUN</span></li>`;
-    dryRunLog.textContent = simulation
-      ? [
-        "LIVE SNAPSHOT · DRY-RUN / NO TRANSACTION SENT",
-        `Latest snapshot evaluation: ${evaluation.verdict} at ${evaluation.timestamp}`,
-        `Simulation: ${simulation.simulationVerdict}; live-send status: ${simulation.liveSendStatus}`,
-        `Simulation timestamp: ${simulation.timestamp} (${formatSimulationAge(simulation.ageMinutes)})`,
-        "simulated against a public holder wallet, not a real position",
-      ].join("\n")
-      : `LIVE SNAPSHOT · No live quote cached; run npm run simulate-live -- ${address}`;
+      <li class="gate-item live-preview-item"><div class="gate-copy">${content}</div>
+        <span class="locked-badge live-preview-dry-run">DRY-RUN / NO TRANSACTION SENT</span></li>`;
+    dryRunLog.textContent = traceLines
+      ? traceLines.join("\n")
+      : "No gate trace available for this mint; run simulate-live";
   }
 
   function initializeExecutorPreview() {
@@ -725,6 +743,8 @@
     ).join("");
     const defaultPreview = previews.find((preview) =>
       preview.snapshotEvaluation.verdict === "EXIT"
+    ) ?? previews.find((preview) =>
+      preview.snapshotEvaluation.verdict === "WATCH"
     ) ?? previews[0];
     if (defaultPreview) executorMintSelect.value = defaultPreview.tokenAddress;
     executorMintSelect.disabled = previews.length === 0;
@@ -739,6 +759,9 @@
       button.setAttribute("aria-pressed", selected ? "true" : "false");
     }
     const liveWatchlist = mode === "live-watchlist";
+    gateTraceSummary.textContent = liveWatchlist
+      ? "Dry-run gate trace (LIVE SNAPSHOT) – tap to expand"
+      : "Dry-run gate trace (SYNTHETIC) – tap to expand";
     executorMintSelect.hidden = !liveWatchlist;
     executorMintLabel.hidden = !liveWatchlist;
     if (liveWatchlist) {
@@ -846,6 +869,21 @@
     }
   });
   gateTarget.addEventListener("click", (event) => {
+    const copyButton = event.target.closest("[data-copy-command]");
+    if (copyButton) {
+      const command = copyButton.dataset.copyCommand;
+      const clipboard = window.navigator.clipboard;
+      if (command && clipboard?.writeText) {
+        clipboard.writeText(command).then(() => {
+          copyButton.textContent = "Copied";
+        }).catch(() => {
+          copyButton.textContent = "Select command to copy";
+        });
+      } else {
+        copyButton.textContent = "Select command to copy";
+      }
+      return;
+    }
     const button = event.target.closest("[data-evidence-index]");
     if (button) openEvidence(Number(button.dataset.evidenceIndex));
   });
