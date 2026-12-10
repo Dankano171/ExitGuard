@@ -26,7 +26,7 @@ YouTube: https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht
 
 ## What is built (hackathon window: since 1 Dec)
 
-- A static, phone-first dashboard with exported poll health, freshness, verdict-priority cards, warming-up grouping, evidence traces, and portfolio counts.
+- A static dashboard with exported poll health, freshness, verdict-priority cards, warming-up grouping, evidence traces, and portfolio counts.
 - Deterministic SAFE, WATCH, EXIT, and INSUFFICIENT_DATA verdicts from holder decline, top-10 concentration drift, and pinned-pool reserve decay.
 - A cohort-turnover rule that can mark concentration breached during a pinned-pool liquidity breach when its configured turnover thresholds are met.
 - A CoinGecko poller with per-mint snapshots, pinned-pool discovery, cached candidate screening, a bounded request counter, and per-mint poll-error counts.
