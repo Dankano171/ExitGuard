@@ -98,7 +98,7 @@ The live-send gate requires `EXECUTE_LIVE=true` plus a positive per-trade maximu
 - In the **2026-12-10** poll run cited above, all six partial errors came from pool discovery: three responses had null `reserve_in_usd` values rejected by the parser, and three searches filled all ten pages without confirming the final page. The run used 63 of 133 per-run requests and 3,409 of the 20,000 monthly requests; neither cap nor a 429 rate limit caused those six errors.
 - The suggested **2026-12-09** episode (six wallets out, 8.1 percentage points leaving, liquidity at -31.6%, later SAFE) is omitted: the saved triage report contains no breached-factor figures, and the available local snapshot evidence does not verify that episode or its later recovery.
 
-## Judge reproducibility notes
+## reproducibility notes
 
 - No keys: `npm test`, `npm run replay -- slow-rug --execute`, and `npm run agent:triage` (triage reads local snapshots). `npm run export-web` also makes no API requests and exports the local files available.
 - CoinGecko access: `probe`, `check`, `watch`, `poll:once`, and `candidates` need the configured CoinGecko base URL, key, and header name.
