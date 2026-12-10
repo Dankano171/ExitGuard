@@ -22,7 +22,7 @@ YouTube: https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht
 
 ![Replay chart](docs/1796888952028.jpg)
 
-![Dry-run executor]()
+![Dry-run executor](docs/Screenshot_20261210-085404.jpg)
 
 ## What is built (hackathon window: since 1 Dec)
 
