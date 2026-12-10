@@ -56,6 +56,149 @@ async function webFiles(directory: string): Promise<string[]> {
   return nested.flat();
 }
 
+interface PollStatusFixture {
+  mints: [string, string, string];
+  snapshotHtmlPath: string;
+  outputDirectory: string;
+  watchlistPath: string;
+  trackedUniversePath: string;
+  snapshotRoot: string;
+  pollerStatePath: string;
+  pollResultsPath: string;
+  pollHealthPath: string;
+  simulationPath: string;
+  simulationsDirectoryPath: string;
+}
+
+async function createPollStatusFixture(
+  directory: string,
+  includeObservations: boolean,
+): Promise<PollStatusFixture> {
+  const mints: [string, string, string] = [
+    mint,
+    additionalMint(1),
+    additionalMint(2),
+  ];
+  const fixture: PollStatusFixture = {
+    mints,
+    snapshotHtmlPath: join(directory, "index.html"),
+    outputDirectory: join(directory, "web", "data"),
+    watchlistPath: join(directory, "watchlist.txt"),
+    trackedUniversePath: join(directory, "tracked-universe.json"),
+    snapshotRoot: join(directory, "snapshots"),
+    pollerStatePath: join(directory, "poller-state.json"),
+    pollResultsPath: join(directory, "poll-results.json"),
+    pollHealthPath: join(directory, "poll-health.json"),
+    simulationPath: join(directory, "live-simulation.json"),
+    simulationsDirectoryPath: join(directory, "simulations"),
+  };
+  const latest = Date.now() - 10 * 60_000;
+  const trackingSince = new Date(latest - 100 * 60 * 60_000).toISOString();
+  await mkdir(fixture.outputDirectory, { recursive: true });
+  await copyFile(join(process.cwd(), "web", "index.html"), fixture.snapshotHtmlPath);
+  await writeFile(fixture.watchlistPath, `${mints.join("\n")}\n`, "utf8");
+  await writeFile(fixture.trackedUniversePath, JSON.stringify({
+    updatedAt: new Date(latest).toISOString(),
+    trackedMints: mints.map((mintAddress) => ({
+      mintAddress,
+      source: "watchlist",
+      trackingSince,
+    })),
+  }), "utf8");
+
+  if (includeObservations) {
+    const store = new SnapshotStore(fixture.snapshotRoot);
+    for (let mintIndex = 0; mintIndex < mints.length; mintIndex += 1) {
+      const currentMint = mints[mintIndex]!;
+      for (let hour = -80; hour <= 0; hour += 1) {
+        const timestamp = new Date(latest + hour * 60 * 60_000).toISOString();
+        const holderContext: EvidenceContext = {
+          endpoint: `/onchain/networks/solana/tokens/${currentMint}/holders_chart`,
+          paramsWithoutKey: { days: "7" },
+          fetchedAt: timestamp,
+        };
+        const holderCount = mintIndex === 1 ? 1_000 - 5 * hour : 20_000;
+        await store.appendHolderHistory(currentMint, [{
+          ts: evidenced(timestamp, holderContext, timestamp, `/fixture/${mintIndex}/${hour}/ts`),
+          holderCount: evidenced(
+            holderCount,
+            holderContext,
+            holderCount,
+            `/fixture/${mintIndex}/${hour}/holders`,
+          ),
+        }]);
+
+        if (mintIndex === 2 || hour < -60) continue;
+        const concentrationContext: EvidenceContext = {
+          endpoint: `/onchain/networks/solana/tokens/${currentMint}/top_holders`,
+          paramsWithoutKey: { holders: "40" },
+          fetchedAt: timestamp,
+        };
+        const members = Array.from({ length: 10 }, (_, index) => ({
+          address: `fixture-holder-${mintIndex}-${index}`,
+          rank: index + 1,
+          percentage: 5,
+        }));
+        await store.appendConcentration(currentMint, {
+          ts: evidenced(timestamp, concentrationContext, timestamp, `/fixture/${mintIndex}/${hour}/ts`),
+          top10Pct: evidenced(50, concentrationContext, 50, `/fixture/${mintIndex}/${hour}/top10`),
+          top1Pct: evidenced(5, concentrationContext, 5, `/fixture/${mintIndex}/${hour}/top1`),
+          excludedLabels: evidenced([], concentrationContext, [], `/fixture/${mintIndex}/${hour}/excluded`),
+          members: evidenced(members, concentrationContext, members, `/fixture/${mintIndex}/${hour}/members`),
+        });
+        const liquidityContext: EvidenceContext = {
+          endpoint: `/onchain/networks/solana/pools/${pool}`,
+          paramsWithoutKey: { include_composition: "true" },
+          fetchedAt: timestamp,
+        };
+        const reserveUsd = mintIndex === 1
+          ? 500_000 * Math.pow(1.015, -hour)
+          : 500_000;
+        await store.appendLiquidity(currentMint, {
+          ts: evidenced(timestamp, liquidityContext, timestamp, `/fixture/${mintIndex}/${hour}/ts`),
+          poolAddress: evidenced(pool, liquidityContext, pool, `/fixture/${mintIndex}/${hour}/pool`),
+          reserveUsd: evidenced(reserveUsd, liquidityContext, reserveUsd, `/fixture/${mintIndex}/${hour}/reserve`),
+          baseLiqUsd: evidenced(250_000, liquidityContext, 250_000, `/fixture/${mintIndex}/${hour}/base`),
+          quoteLiqUsd: evidenced(250_000, liquidityContext, 250_000, `/fixture/${mintIndex}/${hour}/quote`),
+        });
+      }
+    }
+  }
+  return fixture;
+}
+
+async function exportPollStatusFixture(
+  fixture: PollStatusFixture,
+  status: "success" | "partial" | "failure",
+): Promise<string> {
+  const lastPollAt = new Date().toISOString();
+  const message = status === "partial"
+    ? "1 of 3 mints errored"
+    : status === "failure"
+      ? "Poll step failed before exporting results"
+      : undefined;
+  await writeFile(fixture.pollHealthPath, JSON.stringify({
+    status,
+    at: lastPollAt,
+    ...(message ? { message } : {}),
+  }), "utf8");
+  await exportWebData({
+    watchlistPath: fixture.watchlistPath,
+    trackedUniversePath: fixture.trackedUniversePath,
+    snapshotRoot: fixture.snapshotRoot,
+    pollerStatePath: fixture.pollerStatePath,
+    pollResultsPath: fixture.pollResultsPath,
+    pollHealthPath: fixture.pollHealthPath,
+    simulationPath: fixture.simulationPath,
+    simulationsDirectoryPath: fixture.simulationsDirectoryPath,
+    scenarioDirectory: join(process.cwd(), "scenarios"),
+    outputDirectory: fixture.outputDirectory,
+    snapshotHtmlPath: fixture.snapshotHtmlPath,
+    policy,
+  });
+  return readFile(fixture.snapshotHtmlPath, "utf8");
+}
+
 describe("static web data export", () => {
   it("sorts verdicts by urgency and preserves order within a verdict", () => {
     const tokens = [
@@ -696,54 +839,42 @@ describe("static web data export", () => {
     expect(html).toContain('id="stale-flag" class="stale-flag">STALE</span>');
   });
 
-  it("keeps successful and partial fresh poll statuses out of the red failure state", async () => {
+  it("keeps a successful fresh poll out of the red failure state with fixture-derived portfolio counts", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-poll-status-"));
-    const outputDirectory = join(directory, "web", "data");
-    const snapshotHtmlPath = join(directory, "index.html");
-    const watchlistPath = join(directory, "watchlist.txt");
-    const pollHealthPath = join(directory, "poll-health.json");
-    const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
-    const observedAt = new Date(Date.now() - 10 * 60_000).toISOString();
-    const evidenceContext: EvidenceContext = {
-      endpoint: `/onchain/networks/solana/tokens/${mint}/holders_chart`,
-      paramsWithoutKey: { days: "7" },
-      fetchedAt: observedAt,
-    };
-    await mkdir(outputDirectory, { recursive: true });
-    await writeFile(watchlistPath, `${mint}\n`, "utf8");
-    await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
-    await snapshotStore.appendHolderHistory(mint, [{
-      ts: evidenced(observedAt, evidenceContext, observedAt, "/fresh/timestamp"),
-      holderCount: evidenced(20_000, evidenceContext, 20_000, "/fresh/count"),
-    }]);
+    const fixture = await createPollStatusFixture(directory, true);
+    const html = await exportPollStatusFixture(fixture, "success");
 
-    for (const status of ["success", "partial"] as const) {
-      const lastPollAt = new Date().toISOString();
-      await writeFile(pollHealthPath, JSON.stringify({
-        status,
-        at: lastPollAt,
-        ...(status === "partial" ? { message: "1 of 1 mints errored" } : {}),
-      }), "utf8");
-      await exportWebData({
-        watchlistPath,
-        snapshotRoot: join(directory, "snapshots"),
-        pollerStatePath: join(directory, "missing-poller-state.json"),
-        pollHealthPath,
-        simulationPath: join(directory, "missing-live-simulation.json"),
-        simulationsDirectoryPath: join(directory, "missing-simulations"),
-        scenarioDirectory: join(process.cwd(), "scenarios"),
-        outputDirectory,
-        snapshotHtmlPath,
-        policy,
-      });
+    expect(html).toContain('class="mono poll-health success">success at ');
+    expect(html).toContain('class="badge safe">FRESH</span>');
+    expect(html).toContain('<dd id="portfolio-safe">1</dd>');
+    expect(html).toContain('<dd id="portfolio-exit">1</dd>');
+    expect(html).toContain('<dd id="portfolio-insufficient">1</dd>');
+    expect(html).not.toContain('class="mono poll-health failure"');
+  });
 
-      const html = await readFile(snapshotHtmlPath, "utf8");
-      expect(html).toContain(`class="mono poll-health ${status}"`);
-      expect(html).toContain('class="badge safe">FRESH</span>');
-      expect(html).toContain('<dd id="portfolio-insufficient">1</dd>');
-      expect(html).not.toContain('class="mono poll-health failure"');
-      if (status === "partial") expect(html).toContain("1 of 1 mints errored");
-    }
+  it("keeps a partial fresh poll out of the red failure state with fixture-derived portfolio counts", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-partial-status-"));
+    const fixture = await createPollStatusFixture(directory, true);
+    const html = await exportPollStatusFixture(fixture, "partial");
+
+    expect(html).toContain('class="mono poll-health partial">partial · 1 of 3 mints errored at ');
+    expect(html).toContain('class="badge safe">FRESH</span>');
+    expect(html).toContain('<dd id="portfolio-safe">1</dd>');
+    expect(html).toContain('<dd id="portfolio-exit">1</dd>');
+    expect(html).toContain('<dd id="portfolio-insufficient">1</dd>');
+    expect(html).not.toContain('class="mono poll-health failure"');
+  });
+
+  it("renders a real poll failure when the export has no observations", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-failed-poll-"));
+    const fixture = await createPollStatusFixture(directory, false);
+    const html = await exportPollStatusFixture(fixture, "failure");
+
+    expect(html).toContain(
+      'class="mono poll-health failure">failure · Poll step failed before exporting results at ',
+    );
+    expect(html).toContain('class="badge">UNKNOWN</span>');
+    expect(html).not.toContain('class="badge safe">FRESH</span>');
   });
 
   it("keeps warming verdicts, attribution, and browser assets truthful", async () => {

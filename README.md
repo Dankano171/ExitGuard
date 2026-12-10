@@ -171,21 +171,21 @@ CoinGecko REST / onchain endpoints
 - Public-holder watchlist simulations using Jupiter and real Solana RPC simulation, with bounded calls and sanitized caching.
 - Up to 16 additional megafilter candidates in the tracked universe, retained for at least seven days and included in the exported dashboard summary.
 - A searchable portfolio verdict check that preselects the pinned watchlist and rolls up counts from static exported data only; judges can try it on the [dashboard](https://dankano171.github.io/ExitGuard/).
-- A phone-first static dashboard with verdict-priority sorting, a collapsed warming-up group, EXIT-to-preview navigation, and success/partial/failure poll status. Freshness is based on the latest exported observation, and partial runs include the number of errored mints.
+- A phone-first static dashboard with verdict-priority sorting, a collapsed warming-up group, EXIT-to-preview navigation, and success/partial/failure poll status. Freshness is based on the latest exported observation, and partial runs include the number of errored mints; export tests use an isolated three-mint fixture for each poll outcome.
 - Poll-health reporting and an external cron dispatch every 30 minutes at :07 and :37, with GitHub's hourly schedule as a fallback.
 - CoinGecko snapshots, deterministic risk evaluation, synthetic replay, and static dashboard export.
 - Grounded triage builds evidence-linked Markdown and JSON reports from stored watchlist snapshots; run `npm run agent:triage` to generate and inspect them.
 
 ## Verified
 
-- On 2026-12-10, `npm run lint`, `npm run typecheck`, and `npm test` passed; the suite reported 138 passing tests across 26 test files. The web export tests cover verdict ordering, fresh success/partial poll status, warming-up display, attribution, and local-only browser assets.
+- On 2026-12-10, `npm run lint` and `npm run typecheck` passed. `npm test` passed normally and with `.exitguard/` moved aside, reporting 140 passing tests across 26 test files in both runs. `docs/simulations/` was absent for the clean-state run. The web export tests cover success, partial, and failure poll outcomes; portfolio counts from a controlled fixture; verdict ordering; warming-up display; attribution; and local-only browser assets.
 - CI poll run on 2026-12-09 produced PASS simulations for 3 of 4 watched mints; the remaining mint had no simulatable public holder.
 
 ## Limits and why
 
 - Triage reads stored snapshots only and makes no live CoinGecko requests; without adequate comparable history, risk factors can be unavailable. Concentration drift and pinned-pool liquidity decay require comparable snapshots spanning 24 hours.
 - Newly tracked mints are evaluated only with samples at or after their tracking start. All factors stay UNAVAILABLE and the verdict stays INSUFFICIENT_DATA until enough comparable history is accumulated; this avoids treating pre-tracking chart backfill as observed position history.
-- The dashboard's overall data age reflects the newest exported observation; check individual card ages when one mint may have older data. A partial poll status reports errored mints even when the remaining poll results were exported.
+- The dashboard's overall data age reflects the newest exported observation; check individual card ages when one mint may have older data. A partial poll status reports errored mints even when the remaining poll results were exported. The poll-status export tests use explicit temporary input paths and fixed fixtures, so they do not depend on `.exitguard/` or `docs/simulations/` contents.
 - The per-run cap is based on the measured five-call first-poll path; if a pool requires more than the recorded two discovery pages, the cap can stop polling before all tracked mints finish. Failed requests remain visible as poll errors.
 - The triage command was validated by tests but was not run against the current local snapshot store; generated reports depend on the snapshots available where it is run. Cached candidate screening is optional and appears only if `npm run candidates` has produced its cache.
 - CI simulations use public holder wallets, not actual position wallets. The 2026-12-09 run had no simulatable holder for one mint, and that result does not verify other mints, routes, or RPC providers.
