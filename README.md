@@ -16,7 +16,7 @@ Live demo: https://dankano171.github.io/ExitGuard/
 
 YouTube: https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht
 
-![Live dashboard](docs/1796765596731.jpg)
+![Live dashboard](docs/1796765553202.jpg)
 
 ![Replay chart](docs/1796765575429.jpg)
 
