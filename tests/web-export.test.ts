@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { evidenced, type EvidenceContext } from "../src/evidence/evidence.js";
 import { parseRiskPolicy } from "../src/risk/policy.js";
 import { SnapshotStore } from "../src/store/snapshot-store.js";
-import { exportWebData } from "../src/web/export.js";
+import { exportWebData, sortTokensByVerdict } from "../src/web/export.js";
 
 const mint = "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump";
 const pool = "PoolAddressForDashboardTest";
@@ -57,6 +57,26 @@ async function webFiles(directory: string): Promise<string[]> {
 }
 
 describe("static web data export", () => {
+  it("sorts verdicts by urgency and preserves order within a verdict", () => {
+    const tokens = [
+      { mint: "safe-1", verdict: "SAFE" },
+      { mint: "watch-1", verdict: "WATCH" },
+      { mint: "exit-1", verdict: "EXIT" },
+      { mint: "safe-2", verdict: "SAFE" },
+      { mint: "warming-1", verdict: "INSUFFICIENT_DATA" },
+      { mint: "exit-2", verdict: "EXIT" },
+    ];
+
+    expect(sortTokensByVerdict(tokens).map((token) => token.mint)).toEqual([
+      "exit-1",
+      "exit-2",
+      "watch-1",
+      "safe-1",
+      "safe-2",
+      "warming-1",
+    ]);
+  });
+
   it("exports an honest no-live-data state when the snapshot cache is empty", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-empty-"));
     const scenarioDirectory = join(process.cwd(), "scenarios");
@@ -246,7 +266,7 @@ describe("static web data export", () => {
     const trackedUniversePath = join(directory, "tracked-universe.json");
     await writeTrackedUniverse(trackedUniversePath, trackedMints);
     const store = new SnapshotStore(snapshotRoot);
-    const latest = Date.parse("2026-12-06T18:00:00.000Z");
+    const latest = Date.now() - 12 * 60_000;
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
     await writeFile(pollerStatePath, JSON.stringify({ requestsUsed: 321, tokens: {} }), "utf8");
     const pollResultsPath = join(directory, "poll-once-results.json");
@@ -273,8 +293,9 @@ describe("static web data export", () => {
     ]), "utf8");
     const lastPollAt = new Date(Date.now() - 12 * 60_000).toISOString();
     await writeFile(pollHealthPath, JSON.stringify({
-      status: "failure",
+      status: "partial",
       at: lastPollAt,
+      message: "1 of 2 mints errored",
     }), "utf8");
 
     const evidence = (endpoint: string, fetchedAt: string): EvidenceContext => ({
@@ -344,8 +365,10 @@ describe("static web data export", () => {
       tokensWatched: number;
       cumulativeRequests: number;
       exportedAt: string;
-      lastPoll: { status: "success" | "failure" | "unknown"; at: string | null };
+      dataAsOf: string | null;
+      lastPoll: { status: "success" | "partial" | "failure" | "unknown"; at: string | null; message?: string };
       tokens: Array<{
+        tokenAddress: string;
         verdict: string;
         dataAsOf: string | null;
         dataAgeMinutes: number | null;
@@ -417,7 +440,11 @@ describe("static web data export", () => {
     expect(summary.tokensWatched).toBe(trackedMints.length);
     expect(summary.tokens).toHaveLength(trackedMints.length);
     expect(summary.cumulativeRequests).toBe(321);
-    expect(summary.lastPoll).toEqual({ status: "failure", at: lastPollAt });
+    expect(summary.lastPoll).toEqual({
+      status: "partial",
+      at: lastPollAt,
+      message: "1 of 2 mints errored",
+    });
     expect(summary.executorPreviews).toHaveLength(trackedMints.length);
     expect(summary.executorPreviews.find((preview) => preview.tokenAddress === mint)).toMatchObject({
       tokenAddress: mint,
@@ -501,17 +528,17 @@ describe("static web data export", () => {
     assertNoSensitiveFieldNames(summary);
     const html = await readFile(snapshotHtmlPath, "utf8");
     expect(html).toContain("Dfh5&hellip;pump");
-    expect(html).toContain(`Last poll: failure at ${lastPollAt}`);
+    expect(html).not.toContain("Last poll: failure");
+    expect(html).toContain("partial · 1 of 2 mints errored");
     expect(html).toContain(`datetime="${summary.exportedAt}"`);
     const staticAgeMinutes = Math.max(
       0,
-      Math.floor((Date.parse(summary.exportedAt) - Date.parse(summary.lastPoll.at!)) / 60_000),
+      Math.floor((Date.parse(summary.exportedAt) - Date.parse(summary.dataAsOf!)) / 60_000),
     );
     const staticAge = `${Math.floor(staticAgeMinutes / 60)}h ${staticAgeMinutes % 60}m`;
-    expect(html).toContain(`id="status-exported" class="mono" datetime="${summary.exportedAt}">${summary.exportedAt}</time>`);
-    expect(html).toContain(`id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">${staticAge}</span>`);
-    expect(html).toContain('id="status-tokens" class="mono">1</span>');
-    expect(html).toContain(`id="status-last-poll" class="mono">failure at ${lastPollAt}</span>`);
+    expect(html).toContain(`id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">${staticAge}</span>`);
+    expect(html).toContain('id="status-watchlist" class="mono">1 scored · 0 warming up</span>');
+    expect(html).toContain('id="status-last-poll" class="mono poll-health partial">partial · 1 of 2 mints errored at ');
     expect(html).toContain('id="stale-flag" class="badge safe">FRESH</span>');
     expect(html).toContain("Factors used");
     expect(html).toContain("Unavailable");
@@ -523,6 +550,7 @@ describe("static web data export", () => {
     expect(html).toContain(labels.filter(([, status]) => status === "AVAILABLE").map(([label]) => label).join(", "));
     expect(html).toContain(labels.filter(([, status]) => status === "UNAVAILABLE").map(([label]) => label).join(", ") || "None");
     expect(html).toContain(`<td>${staticAge}</td>`);
+    expect(html).not.toContain("snapshot-poll-health");
     expect(token.dataAsOf).toBeTruthy();
     const exportedFiles = await webFiles(join(directory, "web"));
     const exportedText = [
@@ -609,9 +637,13 @@ describe("static web data export", () => {
     expect(summary.tokens[0]?.factorSeriesStats.holderTrend?.sampleCount).toBeGreaterThan(0);
     expect(summary.tokens[1]?.factorSeriesStats.holderTrend?.sampleCount).toBe(0);
     expect(html).toContain("Bn9o&hellip;68T8");
+    expect(html).toContain('<dd id="portfolio-insufficient">1</dd>');
+    expect(html).toContain("INSUFFICIENT_DATA");
+    expect(html).toContain("Warming up");
+    expect(html).toContain("Collecting 24h-72h of history; fail-closed, never guessed");
   });
 
-  it("writes a stale export badge when the latest poll is over 90 minutes old", async () => {
+  it("writes a stale export badge when the latest observation is over 90 minutes old", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-stale-"));
     const snapshotHtmlPath = join(directory, "index.html");
     const outputDirectory = join(directory, "web", "data");
@@ -619,6 +651,16 @@ describe("static web data export", () => {
     const lastPollAt = new Date(Date.now() - 90 * 60_000 - 30_000).toISOString();
     await mkdir(outputDirectory, { recursive: true });
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
+    const evidenceContext: EvidenceContext = {
+      endpoint: `/onchain/networks/solana/tokens/${mint}/holders_chart`,
+      paramsWithoutKey: { days: "7" },
+      fetchedAt: lastPollAt,
+    };
+    await snapshotStore.appendHolderHistory(mint, [{
+      ts: evidenced(lastPollAt, evidenceContext, lastPollAt, "/freshness/timestamp"),
+      holderCount: evidenced(20_000, evidenceContext, 20_000, "/freshness/count"),
+    }]);
     await writeFile(join(directory, "poll-health.json"), JSON.stringify({
       status: "success",
       at: lastPollAt,
@@ -642,15 +684,109 @@ describe("static web data export", () => {
     const html = await readFile(snapshotHtmlPath, "utf8");
     const summary = JSON.parse(await readFile(join(outputDirectory, "live-summary.json"), "utf8")) as {
       exportedAt: string;
-      lastPoll: { at: string };
+      dataAsOf: string;
     };
     const ageMinutes = Math.floor(
-      (Date.parse(summary.exportedAt) - Date.parse(summary.lastPoll.at)) / 60_000,
+      (Date.parse(summary.exportedAt) - Date.parse(summary.dataAsOf)) / 60_000,
     );
     const ageText = `${Math.floor(ageMinutes / 60)}h ${ageMinutes % 60}m`;
-    expect(ageMinutes).toBe(90);
-    expect(html).toContain('id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">' + ageText + "</span>");
+    expect(Date.parse(summary.exportedAt) - Date.parse(summary.dataAsOf))
+      .toBeGreaterThan(90 * 60_000);
+    expect(html).toContain('id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">' + ageText + "</span>");
     expect(html).toContain('id="stale-flag" class="stale-flag">STALE</span>');
+  });
+
+  it("keeps successful and partial fresh poll statuses out of the red failure state", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-poll-status-"));
+    const outputDirectory = join(directory, "web", "data");
+    const snapshotHtmlPath = join(directory, "index.html");
+    const watchlistPath = join(directory, "watchlist.txt");
+    const pollHealthPath = join(directory, "poll-health.json");
+    const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
+    const observedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const evidenceContext: EvidenceContext = {
+      endpoint: `/onchain/networks/solana/tokens/${mint}/holders_chart`,
+      paramsWithoutKey: { days: "7" },
+      fetchedAt: observedAt,
+    };
+    await mkdir(outputDirectory, { recursive: true });
+    await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    await copyFile(join(process.cwd(), "web", "index.html"), snapshotHtmlPath);
+    await snapshotStore.appendHolderHistory(mint, [{
+      ts: evidenced(observedAt, evidenceContext, observedAt, "/fresh/timestamp"),
+      holderCount: evidenced(20_000, evidenceContext, 20_000, "/fresh/count"),
+    }]);
+
+    for (const status of ["success", "partial"] as const) {
+      const lastPollAt = new Date().toISOString();
+      await writeFile(pollHealthPath, JSON.stringify({
+        status,
+        at: lastPollAt,
+        ...(status === "partial" ? { message: "1 of 1 mints errored" } : {}),
+      }), "utf8");
+      await exportWebData({
+        watchlistPath,
+        snapshotRoot: join(directory, "snapshots"),
+        pollerStatePath: join(directory, "missing-poller-state.json"),
+        pollHealthPath,
+        simulationPath: join(directory, "missing-live-simulation.json"),
+        simulationsDirectoryPath: join(directory, "missing-simulations"),
+        scenarioDirectory: join(process.cwd(), "scenarios"),
+        outputDirectory,
+        snapshotHtmlPath,
+        policy,
+      });
+
+      const html = await readFile(snapshotHtmlPath, "utf8");
+      expect(html).toContain(`class="mono poll-health ${status}"`);
+      expect(html).toContain('class="badge safe">FRESH</span>');
+      expect(html).toContain('<dd id="portfolio-insufficient">1</dd>');
+      expect(html).not.toContain('class="mono poll-health failure"');
+      if (status === "partial") expect(html).toContain("1 of 1 mints errored");
+    }
+  });
+
+  it("keeps warming verdicts, attribution, and browser assets truthful", async () => {
+    const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
+    const app = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+    const portfolio = await readFile(join(process.cwd(), "web", "portfolio.js"), "utf8");
+    const css = await readFile(join(process.cwd(), "web", "styles.css"), "utf8");
+    const footer = html.slice(html.indexOf("<footer>"));
+    const scriptSources = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi)]
+      .map((match) => match[1]);
+    const sectionOrder = [
+      html.indexOf('id="live-cards"'),
+      html.indexOf('id="replay-title"'),
+      html.indexOf('id="executor-title"'),
+      html.indexOf('id="portfolio-title"'),
+      html.indexOf('class="section info-grid"'),
+      html.indexOf("<footer>"),
+    ];
+
+    expect(html).toContain("A stop-loss watches price. ExitGuard watches structure.");
+    expect(html).toContain("Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.");
+    expect(sectionOrder.every((position) => position >= 0)).toBe(true);
+    expect(sectionOrder).toEqual([...sectionOrder].sort((left, right) => left - right));
+    expect(footer).not.toContain("Attribution guide");
+    expect(footer).toContain("On-chain data provided by <a");
+    expect(footer).toContain(">GeckoTerminal</a>");
+    expect(footer).toContain("Powered by <a");
+    expect(footer).toContain(">CoinGecko API</a>");
+    expect(footer).toContain('href="https://www.geckoterminal.com"');
+    expect(footer).toContain('href="https://www.coingecko.com/en/api/"');
+    expect(html).toContain("No browser API calls or keys");
+    expect(scriptSources).toEqual(["data.js", "portfolio.js", "app.js"]);
+    expect(app).not.toMatch(/\bfetch\s*\(/);
+    expect(portfolio).not.toMatch(/\bfetch\s*\(/);
+    expect(app).toContain('<details class="warming-drawer">');
+    expect(app).toContain('${esc(token.verdict)}');
+    expect(app).toContain("Collecting 24h-72h of history; fail-closed, never guessed");
+    expect(app).toContain('sortTokens(portfolio.searchTrackedMints(tokens, query))');
+    expect(app).toContain('data-inspect-mint="${esc(token.tokenAddress)}"');
+    expect(app).toContain('scrollIntoView({ behavior: "smooth", block: "start" })');
+    expect(app).toContain("relativeAge(token.dataAsOf)");
+    expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr));");
+    expect(css).toContain("@media (max-width: 420px)");
   });
 
   it("keeps all web assets local except explicit attribution links", async () => {
@@ -659,7 +795,6 @@ describe("static web data export", () => {
     const allowedAttributionUrls = new Set([
       "https://www.geckoterminal.com",
       "https://www.coingecko.com/en/api/",
-      "https://brand.coingecko.com/resources/attribution-guide",
     ]);
     for (const file of files) {
       const content = await readFile(file, "utf8");
@@ -714,7 +849,7 @@ describe("static web data export", () => {
     expect(app).toContain("BREACH · ${esc(concentrationSampleCount(token))} samples");
     expect(app).toContain("by&nbsp;<a href=\"https://www.geckoterminal.com\"");
     expect(app).toContain(".&nbsp;Powered by&nbsp;<a href=\"https://www.coingecko.com/en/api/\"");
-    expect(app).toContain(".&nbsp;<a href=\"https://brand.coingecko.com/resources/attribution-guide\"");
+    expect(app).not.toContain("Attribution guide");
     expect(app).toContain("VERDICT: EXECUTION BLOCKED");
     expect(app).toContain("ALL GATES PASSED, LIVE SEND STILL LOCKED");
     expect(app).toContain("No live quote cached for ${esc(address.slice(0, 6))}…${esc(address.slice(-4))}.");
@@ -732,7 +867,8 @@ describe("static web data export", () => {
     expect(app).toContain("Dry-run gate trace (SYNTHETIC) – tap to expand");
     expect(app).toContain("LIVE SNAPSHOT");
     expect(app).toContain("SYNTHETIC");
-    expect(html).toContain("DRY-RUN / NO TRANSACTION SENT");
+    expect(html).toContain("LIVE SIMULATION · NO TX SENT");
+    expect(app).toContain("SYNTHETIC REPLAY · NO TX SENT");
     expect(css).toContain('.preview-mode-button[aria-pressed="true"]');
     expect(css).toContain(".badge[hidden] { display: none; }");
     expect(css).toContain(".gate-item.live-preview-item { display: block; min-width: 0; }");
@@ -752,7 +888,8 @@ describe("static web data export", () => {
     expect(app).toContain('className = `mono poll-health ${lastPoll.status}`');
     expect(css).toContain("body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6; }");
     expect(css).toContain(".poll-health.failure { color: var(--danger); font-weight: 800; }");
-    expect(css).toContain(".status-bar.stale { border: 1px solid var(--watch); }");
+    expect(css).toContain(".poll-health.partial { color: var(--watch); font-weight: 800; }");
+    expect(css).toContain(".status-bar.stale { border: 1px solid var(--danger); }");
     expect(css).toContain(".threshold-zone { fill: color-mix(in srgb, var(--danger) 10%, transparent); }");
     expect(css).toContain(".replay-threshold-zone { fill: color-mix(in srgb, var(--danger) 9%, transparent); }");
     expect(css).toContain(".locked-badge {");

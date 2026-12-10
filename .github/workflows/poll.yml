@@ -42,7 +42,11 @@ jobs:
       - name: Poll watchlist once
         id: poll
         continue-on-error: true
-        run: npm run poll:once
+        run: |
+          mkdir -p .exitguard
+          rm -f .exitguard/poll-once-results.json
+          set -o pipefail
+          npm run poll:once 2>&1 | tee /tmp/exitguard-poll-once.log
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
           COINGECKO_BASE_URL: ${{ secrets.COINGECKO_BASE_URL }}
@@ -55,16 +59,47 @@ jobs:
         env:
           POLL_OUTCOME: ${{ steps.poll.outcome }}
         run: |
-          mkdir -p .exitguard
-          node --input-type=module -e '
-            import { writeFileSync } from "node:fs";
-            const health = {
-              status: process.env.POLL_OUTCOME === "success" ? "success" : "failure",
-              at: new Date().toISOString()
-            };
-            writeFileSync(".exitguard/poll-health.json", `${JSON.stringify(health)}\n`, { mode: 0o600 });
-            process.stdout.write(`Poll health: ${health.status} at ${health.at}\n`);
-          '
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync, writeFileSync } from "node:fs";
+
+          const resultsPath = ".exitguard/poll-once-results.json";
+          const logPath = "/tmp/exitguard-poll-once.log";
+          let results;
+          if (existsSync(resultsPath)) {
+            results = JSON.parse(readFileSync(resultsPath, "utf8"));
+          }
+          const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+          const loggedMintResults = log.match(
+            /^[1-9A-HJ-NP-Za-km-z]{32,44} (?:SAFE|WATCH|EXIT|INSUFFICIENT_DATA) coverage_hours /gm,
+          ) ?? [];
+          const completedMints = Math.max(
+            Array.isArray(results) ? results.length : 0,
+            loggedMintResults.length,
+          );
+          const errors = /Polling completed with errors for (\d+) token\(s\)/.exec(log);
+          let status;
+          let message;
+          if (
+            process.env.POLL_OUTCOME === "success" &&
+            Array.isArray(results) &&
+            results.length > 0
+          ) {
+            status = "success";
+          } else if (completedMints > 0) {
+            status = "partial";
+            message = errors && Array.isArray(results)
+              ? `${errors[1]} of ${results.length} mints errored`
+              : Array.isArray(results)
+                ? `Poll step failed after exporting ${results.length} mint results`
+                : `Poll step failed after ${completedMints} mint results; poll summary was not exported`;
+          } else {
+            status = "failure";
+            message = "Poll step failed before exporting results";
+          }
+          const health = { status, at: new Date().toISOString(), ...(message ? { message } : {}) };
+          writeFileSync(".exitguard/poll-health.json", `${JSON.stringify(health)}\n`, { mode: 0o600 });
+          process.stdout.write(`Poll health: ${status}${message ? ` (${message})` : ""} at ${health.at}\n`);
+          NODE
 
       - name: Simulate public top-holder watchlist
         continue-on-error: true

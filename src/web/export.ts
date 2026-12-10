@@ -764,47 +764,89 @@ function formatDataAge(ageMinutes: number | null): string {
   return `${hours}h ${minutes}m`;
 }
 
-function pollAgeMilliseconds(
-  exportedAt: string,
-  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
-): number | null {
-  if (!lastPoll.at) return null;
-  const age = Date.parse(exportedAt) - Date.parse(lastPoll.at);
-  return Number.isFinite(age) ? Math.max(0, age) : null;
+interface LastPollStatus {
+  status: "success" | "partial" | "failure" | "unknown";
+  at: string | null;
+  message?: string;
 }
 
-function pollAgeMinutes(
+function pinnedWatchlistTokens<T extends { source?: string }>(tokens: T[]): T[] {
+  return tokens.some((token) => token.source === "watchlist")
+    ? tokens.filter((token) => token.source === "watchlist")
+    : tokens;
+}
+
+function dataAgeMilliseconds(
   exportedAt: string,
-  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
+  dataAsOf: string | null,
 ): number | null {
-  const ageMilliseconds = pollAgeMilliseconds(exportedAt, lastPoll);
-  return ageMilliseconds === null ? null : Math.floor(ageMilliseconds / 60_000);
+  if (!dataAsOf) return null;
+  const age = Date.parse(exportedAt) - Date.parse(dataAsOf);
+  return Number.isFinite(age) ? Math.max(0, age) : null;
 }
 
 function statusBarContent(
   exportedAt: string,
-  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
-  tokensWatched: number,
+  lastPoll: LastPollStatus,
+  tokens: Array<{ verdict: string; source?: string }>,
   cumulativeRequests: number | null,
+  dataAsOf: string | null,
 ): string {
-  const ageMilliseconds = pollAgeMilliseconds(exportedAt, lastPoll);
-  const ageMinutes = pollAgeMinutes(exportedAt, lastPoll);
+  const ageMilliseconds = dataAgeMilliseconds(exportedAt, dataAsOf);
+  const ageMinutes = ageMilliseconds === null ? null : Math.floor(ageMilliseconds / 60_000);
   const stale = ageMilliseconds !== null && ageMilliseconds > 90 * 60_000;
-  const exportLabel = escapeHtml(exportedAt);
+  const pinnedMints = pinnedWatchlistTokens(tokens);
+  const warming = pinnedMints.filter((token) => token.verdict === "INSUFFICIENT_DATA").length;
+  const scored = pinnedMints.length - warming;
   const pollLabel = lastPoll.status === "unknown" || !lastPoll.at
     ? "unknown"
-    : `${lastPoll.status} at ${escapeHtml(lastPoll.at)}`;
+    : `${lastPoll.status}${lastPoll.message ? ` · ${escapeHtml(lastPoll.message)}` : ""} at ${escapeHtml(lastPoll.at)}`;
   const freshness = ageMinutes === null ? "UNKNOWN" : stale ? "STALE" : "FRESH";
-  const freshnessClass = stale ? "stale-flag" : "badge safe";
-  const requestCount = cumulativeRequests === null
-    ? ""
-    : `<div id="request-count-wrap"><span class="status-label">CUMULATIVE REQUESTS</span><span id="status-requests" class="mono">${cumulativeRequests}</span></div>`;
-  return `<div><span class="status-label">LAST EXPORT</span><time id="status-exported" class="mono" datetime="${exportLabel}">${exportLabel}</time></div>
-      <div><span class="status-label">DATA AGE</span><span id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">${escapeHtml(formatDataAge(ageMinutes))}</span></div>
-      <div><span class="status-label">TOKENS WATCHED</span><span id="status-tokens" class="mono">${tokensWatched}</span></div>
-      <div><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono">${pollLabel}</span></div>
-      ${requestCount}
-      <span id="stale-flag" class="${freshnessClass}">${freshness}</span>`;
+  const freshnessClass = stale ? "stale-flag" : freshness === "FRESH" ? "badge safe" : "badge";
+  return `<div class="status-item">
+        <span class="status-label">DATA AGE</span>
+        <span><span id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">${escapeHtml(formatDataAge(ageMinutes))}</span> <span id="stale-flag" class="${freshnessClass}">${freshness}</span></span>
+      </div>
+      <div class="status-item"><span class="status-label">WATCHLIST</span><span id="status-watchlist" class="mono">${scored} scored · ${warming} warming up</span></div>
+      <div class="status-item"><span class="status-label">API CALLS</span><span id="status-requests" class="mono">${cumulativeRequests === null ? "Unavailable" : cumulativeRequests}</span></div>
+      <div class="status-item"><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono poll-health ${lastPoll.status}">${pollLabel}</span></div>`;
+}
+
+export function sortTokensByVerdict<T extends { verdict: string }>(tokens: T[]): T[] {
+  const priority: Record<string, number> = {
+    EXIT: 0,
+    WATCH: 1,
+    SAFE: 2,
+    INSUFFICIENT_DATA: 3,
+  };
+  return [...tokens].sort((left, right) =>
+    (priority[left.verdict] ?? 4) - (priority[right.verdict] ?? 4));
+}
+
+function portfolioRollupContent(
+  tokens: Array<{ source?: string; verdict: string }>,
+): string {
+  const counts = { SAFE: 0, WATCH: 0, EXIT: 0, INSUFFICIENT_DATA: 0 };
+  for (const token of pinnedWatchlistTokens(tokens)) {
+    switch (token.verdict) {
+      case "SAFE":
+        counts.SAFE += 1;
+        break;
+      case "WATCH":
+        counts.WATCH += 1;
+        break;
+      case "EXIT":
+        counts.EXIT += 1;
+        break;
+      case "INSUFFICIENT_DATA":
+        counts.INSUFFICIENT_DATA += 1;
+        break;
+    }
+  }
+  return `<div><dt>SAFE</dt><dd id="portfolio-safe">${counts.SAFE}</dd></div>
+          <div><dt>WATCH</dt><dd id="portfolio-watch">${counts.WATCH}</dd></div>
+          <div><dt>EXIT</dt><dd id="portfolio-exit">${counts.EXIT}</dd></div>
+          <div><dt>INSUFFICIENT_DATA</dt><dd id="portfolio-insufficient">${counts.INSUFFICIENT_DATA}</dd></div>`;
 }
 
 function snapshotTable(
@@ -820,8 +862,6 @@ function snapshotTable(
     };
   }>,
   exportedAt: string,
-  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
-  dataAgeMinutes: number | null,
 ): string {
   const factorRows = [
     ["Holders", "holderTrend"],
@@ -830,7 +870,7 @@ function snapshotTable(
   ] as const;
   const exportLabel = escapeHtml(exportedAt);
   const rows = tokens.length
-    ? tokens.map((token) => {
+    ? sortTokensByVerdict(tokens).map((token) => {
       const used = factorRows
         .filter(([, key]) => token.factors[key].status === "AVAILABLE")
         .map(([label]) => label);
@@ -838,10 +878,13 @@ function snapshotTable(
         .filter(([, key]) => token.factors[key].status === "UNAVAILABLE")
         .map(([label]) => label);
       const address = `${escapeHtml(token.tokenAddress.slice(0, 4))}&hellip;${escapeHtml(token.tokenAddress.slice(-4))}`;
-      const age = escapeHtml(formatDataAge(dataAgeMinutes));
+      const age = escapeHtml(formatDataAge(token.dataAgeMinutes));
+      const verdict = token.verdict === "INSUFFICIENT_DATA"
+        ? `<span>${escapeHtml(token.verdict)}</span><small class="warming-label">Warming up</small><br><span class="warming-copy">Collecting 24h-72h of history; fail-closed, never guessed</span>`
+        : escapeHtml(token.verdict);
       return `<tr>
         <th scope="row" class="snapshot-address">${address}</th>
-        <td>${escapeHtml(token.verdict.replaceAll("_", " "))}</td>
+        <td>${verdict}</td>
         <td>${escapeHtml(used.join(", ") || "None")}</td>
         <td>${escapeHtml(unavailable.join(", ") || "None")}</td>
         <td><time datetime="${exportLabel}">${exportLabel}</time></td>
@@ -849,13 +892,8 @@ function snapshotTable(
       </tr>`;
     }).join("")
     : '<tr><td colspan="6">No watched mints.</td></tr>';
-  const pollHealth = lastPoll.status === "unknown" || !lastPoll.at
-    ? "unknown"
-    : `${lastPoll.status} at ${escapeHtml(lastPoll.at)}`;
-
   return `<div class="snapshot-fallback">
       <h3>Latest snapshot</h3>
-      <p class="snapshot-poll-health ${lastPoll.status}">Last poll: ${pollHealth}</p>
       <div class="snapshot-table-wrap">
         <table class="snapshot-table">
           <thead><tr><th scope="col">Mint</th><th scope="col">Verdict</th><th scope="col">Factors used</th><th scope="col">Unavailable</th><th scope="col">Last export</th><th scope="col">Data age</th></tr></thead>
@@ -869,38 +907,48 @@ async function writeSnapshotHtml(
   path: string,
   tokens: Parameters<typeof snapshotTable>[0],
   exportedAt: string,
-  lastPoll: { status: "success" | "failure" | "unknown"; at: string | null },
-  tokensWatched: number,
+  lastPoll: LastPollStatus,
   cumulativeRequests: number | null,
+  dataAsOf: string | null,
 ): Promise<void> {
   const html = await readFile(path, "utf8");
   const statusStartMarker = "<!-- EXPORT_STATUS_START -->";
   const statusEndMarker = "<!-- EXPORT_STATUS_END -->";
+  const portfolioStartMarker = "<!-- PORTFOLIO_COUNTS_START -->";
+  const portfolioEndMarker = "<!-- PORTFOLIO_COUNTS_END -->";
   const statusStart = html.indexOf(statusStartMarker);
   const statusEnd = html.indexOf(statusEndMarker);
+  const portfolioStart = html.indexOf(portfolioStartMarker);
+  const portfolioEnd = html.indexOf(portfolioEndMarker);
   const start = html.indexOf(snapshotStartMarker);
   const end = html.indexOf(snapshotEndMarker);
   if (
     statusStart < 0 || statusEnd < 0 || statusEnd < statusStart ||
     html.indexOf(statusStartMarker, statusStart + 1) >= 0 ||
+    portfolioStart < 0 || portfolioEnd < 0 || portfolioEnd < portfolioStart ||
+    html.indexOf(portfolioStartMarker, portfolioStart + 1) >= 0 ||
     start < 0 || end < 0 || end < start ||
     html.indexOf(snapshotStartMarker, start + 1) >= 0
   ) {
     throw new Error("Web index is missing a unique export status or latest-snapshot marker region");
   }
   const statusContentStart = statusStart + statusStartMarker.length;
-  const statusContent = statusBarContent(exportedAt, lastPoll, tokensWatched, cumulativeRequests);
+  const statusContent = statusBarContent(exportedAt, lastPoll, tokens, cumulativeRequests, dataAsOf);
   const withStatus = `${html.slice(0, statusContentStart)}\n${statusContent}\n${html.slice(statusEnd)}`;
   const adjustedEnd = withStatus.indexOf(snapshotEndMarker);
   const adjustedStart = withStatus.indexOf(snapshotStartMarker);
   const contentStart = adjustedStart + snapshotStartMarker.length;
-  const rendered = snapshotTable(
-    tokens,
-    exportedAt,
-    lastPoll,
-    pollAgeMinutes(exportedAt, lastPoll),
+  const rendered = snapshotTable(tokens, exportedAt);
+  const withSnapshot = `${withStatus.slice(0, contentStart)}\n${rendered}\n${withStatus.slice(adjustedEnd)}`;
+  const adjustedPortfolioStart = withSnapshot.indexOf(portfolioStartMarker);
+  const adjustedPortfolioEnd = withSnapshot.indexOf(portfolioEndMarker);
+  const portfolioContentStart = adjustedPortfolioStart + portfolioStartMarker.length;
+  const rollup = portfolioRollupContent(tokens);
+  await writeFile(
+    path,
+    `${withSnapshot.slice(0, portfolioContentStart)}\n${rollup}\n${withSnapshot.slice(adjustedPortfolioEnd)}`,
+    "utf8",
   );
-  await writeFile(path, `${withStatus.slice(0, contentStart)}\n${rendered}\n${withStatus.slice(adjustedEnd)}`, "utf8");
 }
 
 async function readCumulativeRequestCount(path: string): Promise<number | null> {
@@ -927,17 +975,29 @@ async function readCumulativeRequestCount(path: string): Promise<number | null> 
 async function readLastPoll(
   path: string,
   healthPath?: string,
-): Promise<{ status: "success" | "failure" | "unknown"; at: string | null }> {
+): Promise<LastPollStatus> {
   if (healthPath) {
     try {
       const health: unknown = JSON.parse(await readFile(healthPath, "utf8"));
       if (
         typeof health === "object" && health !== null &&
-        "status" in health && (health.status === "success" || health.status === "failure") &&
+        "status" in health && (
+          health.status === "success" || health.status === "partial" || health.status === "failure"
+        ) &&
         "at" in health && typeof health.at === "string" &&
         Number.isFinite(Date.parse(health.at))
       ) {
-        return { status: health.status, at: health.at };
+        if ("message" in health && typeof health.message !== "string") {
+          throw new Error("Persisted poll health message is invalid");
+        }
+        const message = "message" in health && typeof health.message === "string"
+          ? health.message
+          : undefined;
+        return {
+          status: health.status,
+          at: health.at,
+          ...(message ? { message } : {}),
+        };
       }
       throw new Error("Persisted poll health is invalid");
     } catch (error) {
@@ -955,11 +1015,14 @@ async function readLastPoll(
     const parsed: unknown = JSON.parse(contents);
     if (typeof parsed === "object" && parsed !== null && "status" in parsed) {
       const status = parsed.status;
-      if (status === "success" || status === "failure") {
+      if (status === "success" || status === "partial" || status === "failure") {
         const at = "at" in parsed && typeof parsed.at === "string"
           ? parsed.at
           : fileStat.mtime.toISOString();
-        return { status, at };
+        const message = "message" in parsed && typeof parsed.message === "string"
+          ? parsed.message
+          : undefined;
+        return { status, at, ...(message ? { message } : {}) };
       }
     }
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -1089,6 +1152,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     });
     liveTokens.push({
       ...projected,
+      source: trackedMint.source,
       trackingSince,
       dataAsOf,
       dataAgeMinutes,
@@ -1161,8 +1225,8 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       liveTokens,
       exportedAt,
       lastPoll,
-      trackedMints.length,
       cumulativeRequests,
+      latestDataAt,
     );
   }
 }

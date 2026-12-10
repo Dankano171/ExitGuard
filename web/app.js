@@ -7,6 +7,7 @@
   const trackedMintSearch = document.querySelector("#tracked-mint-search");
   const trackedMintSearchStatus = document.querySelector("#tracked-mint-search-status");
   const trackedMintResults = document.querySelector("#tracked-mint-results");
+  const statusWatchlist = document.querySelector("#status-watchlist");
   const portfolioCounts = {
     SAFE: document.querySelector("#portfolio-safe"),
     WATCH: document.querySelector("#portfolio-watch"),
@@ -15,20 +16,15 @@
   };
   const portfolio = window.EXITGUARD_PORTFOLIO;
   const selectedPortfolioMints = new Set();
-  const exportMeta = document.querySelector("#export-meta");
-  const statusExported = document.querySelector("#status-exported");
   const statusAge = document.querySelector("#status-age");
-  const statusTokens = document.querySelector("#status-tokens");
   const statusRequests = document.querySelector("#status-requests");
   const statusLastPoll = document.querySelector("#status-last-poll");
   const statusBar = document.querySelector(".status-bar");
-  const requestCountWrap = document.querySelector("#request-count-wrap");
   const staleFlag = document.querySelector("#stale-flag");
   const evidenceDrawer = document.querySelector("#evidence-drawer");
   const evidenceContent = document.querySelector("#evidence-content");
   const evidenceClose = document.querySelector("#evidence-close");
   const evidenceTitle = document.querySelector("#evidence-title");
-  const evidenceEyebrow = document.querySelector("#evidence-eyebrow");
   const scenarioSelect = document.querySelector("#scenario-select");
   const slider = document.querySelector("#timeline-slider");
   const scrubberPosition = document.querySelector("#scrubber-position");
@@ -41,12 +37,13 @@
   const executorMintSelect = document.querySelector("#executor-mint-select");
   const executorMintLabel = document.querySelector("#executor-mint-label");
   const executorPreviewCopy = document.querySelector("#executor-preview-copy");
-  const executorLiveBadge = document.querySelector("#executor-live-badge");
-  const executorSyntheticBadge = document.querySelector("#executor-synthetic-badge");
+  const executorModePill = document.querySelector("#executor-mode-pill");
   const previewModeButtons = document.querySelectorAll("[data-preview-mode]");
   const playButton = document.querySelector("#play-button");
   const themeToggle = document.querySelector("#theme-toggle");
   const evidenceSets = [];
+  const verdictPriority = { EXIT: 0, WATCH: 1, SAFE: 2, INSUFFICIENT_DATA: 3 };
+  let portfolioInitialized = false;
   let playbackTimer;
   let executorMode = "live-watchlist";
   const staleAfterMs = 90 * 60 * 1000;
@@ -88,6 +85,13 @@
     .map(([name, value]) => `${name}=${value}`).join(", ") || "none";
   const evidenceValue = (item) => item.parsedValue === null || item.parsedValue === undefined
     ? "N/A" : String(item.parsedValue);
+  const sortTokens = (tokens) => [...tokens].sort((left, right) =>
+    (verdictPriority[left.verdict] ?? 4) - (verdictPriority[right.verdict] ?? 4));
+  const relativeAge = (timestamp) => {
+    if (!timestamp || !Number.isFinite(Date.parse(timestamp))) return "Unavailable";
+    const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(timestamp)) / 60_000));
+    return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  };
 
   function uniqueEvidence(items) {
     const seen = new Set();
@@ -126,8 +130,7 @@
   }
 
   function openEvidence(index) {
-    evidenceEyebrow.textContent = "DERIVED DATA TRACE";
-    evidenceTitle.textContent = "Evidence";
+    evidenceTitle.textContent = "Data trail & formulas";
     evidenceContent.innerHTML = renderEvidence(evidenceSets[index] ?? []);
     evidenceDrawer.showModal();
   }
@@ -156,8 +159,7 @@
         },
       ])),
     };
-    evidenceEyebrow.textContent = "SYNTHETIC PAYLOAD";
-    evidenceTitle.textContent = "Exit evidence";
+    evidenceTitle.textContent = "Data trail & formulas";
     evidenceContent.innerHTML = `<span class="badge synthetic">SYNTHETIC</span><pre class="payload-output">${esc(JSON.stringify(payload, null, 2))}</pre>`;
     evidenceDrawer.showModal();
   }
@@ -365,32 +367,32 @@
   }
 
   function renderLive() {
-    const tokens = summary?.tokens ?? [];
+    const tokens = sortTokens(summary?.tokens ?? []);
     liveTarget.classList.remove("skeleton-container");
     liveTarget.setAttribute("aria-busy", "false");
     if (!dataset) {
       liveTarget.innerHTML = '<p class="empty-state"><strong>Loading live data.</strong><br>If data.js is unavailable, no live values are available.</p>';
       return;
     }
-    statusTokens.textContent = String(summary?.tokensWatched ?? tokens.length);
-    if (summary?.exportedAt) {
-      statusExported.dateTime = summary.exportedAt;
-      statusExported.textContent = new Date(summary.exportedAt).toLocaleString();
-    }
-    if (Number.isSafeInteger(summary?.cumulativeRequests)) {
-      requestCountWrap.hidden = false;
-      statusRequests.textContent = String(summary.cumulativeRequests);
-    }
+    const pinnedTokens = tokens.some((token) => token.source === "watchlist")
+      ? tokens.filter((token) => token.source === "watchlist")
+      : tokens;
+    const warmingCount = pinnedTokens.filter((token) => token.verdict === "INSUFFICIENT_DATA").length;
+    statusWatchlist.textContent =
+      `${pinnedTokens.length - warmingCount} scored · ${warmingCount} warming up`;
+    statusRequests.textContent = Number.isSafeInteger(summary?.cumulativeRequests)
+      ? String(summary.cumulativeRequests)
+      : "Unavailable";
     const lastPoll = summary?.lastPoll;
     if (lastPoll?.status && lastPoll.status !== "unknown" && lastPoll.at) {
       const pollTime = new Date(lastPoll.at);
-      statusLastPoll.textContent = `${lastPoll.status === "success" ? "success" : "failure"} at ${pollTime.toLocaleString()}`;
+      statusLastPoll.textContent =
+        `${lastPoll.status}${lastPoll.message ? ` · ${lastPoll.message}` : ""} at ${pollTime.toLocaleString()}`;
       statusLastPoll.className = `mono poll-health ${lastPoll.status}`;
     } else {
       statusLastPoll.textContent = "unknown";
       statusLastPoll.className = "mono poll-health unknown";
     }
-    exportMeta.textContent = "Live cards are a snapshot of exported local history.";
     if (summary?.status === "no-live-data" && tokens.length === 0) {
       liveTarget.innerHTML = `<p class="empty-state"><strong>No live data yet.</strong><br>${esc(summary.message ?? "No local poll snapshot was exported.")}</p>`;
       return;
@@ -399,7 +401,7 @@
       liveTarget.innerHTML = '<p class="empty-state">No watched tokens are available in this export.</p>';
       return;
     }
-    liveTarget.innerHTML = tokens.map((token) => {
+    const renderTokenCard = (token) => {
       const holder = token.factors.holderTrend;
       const liquidity = token.factors.liquidityDecay;
       const holderPoints = token.series.holders ?? [];
@@ -413,11 +415,20 @@
       const holderStats = token.factorSeriesStats?.holderTrend;
       const concentrationStats = token.factorSeriesStats?.concentrationDrift;
       const liquidityStats = token.factorSeriesStats?.liquidityDecay;
-      return `<article class="token-card${token.verdict === "INSUFFICIENT_DATA" ? " insufficient" : ""}">
+      const warming = token.verdict === "INSUFFICIENT_DATA";
+      const exitAction = token.verdict === "EXIT"
+        ? `<button class="inspect-exit-button" type="button" data-inspect-mint="${esc(token.tokenAddress)}">Inspect dry-run simulation</button>`
+        : "";
+      return `<article class="token-card${warming ? " insufficient" : ""}${token.verdict === "EXIT" ? " exit-card" : ""}">
         <div class="token-head">
           <div class="token-name"><p class="eyebrow">SOLANA MINT</p><p class="mint">${esc(token.tokenAddress)}</p></div>
-          <span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span>
+          <div class="token-verdict">
+            <span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict)}</span>
+            ${warming ? '<span class="warming-label">Warming up</span>' : ""}
+          </div>
         </div>
+        <p class="card-age">Data age: <span data-observed-at="${esc(token.dataAsOf ?? "")}">${esc(relativeAge(token.dataAsOf))}</span></p>
+        ${warming ? '<p class="warming-copy">Collecting 24h-72h of history; fail-closed, never guessed</p>' : ""}
         <div class="bento-grid">
           ${metricPanel({
             title: "Holders / 24h · 72h",
@@ -451,16 +462,31 @@
         <p class="card-summary">${esc(cardSummary(token))}</p>
         ${verdictFactorsLine(token) ? `<p class="verdict-factors">${esc(verdictFactorsLine(token))}</p>` : ""}
         ${missingLine(token)}
+        ${exitAction}
         ${engineLog(summary.exportedAt, token.factors, token.verdict, token.factorSeriesStats)}
-        <p class="card-attribution">On-chain data provided by&nbsp;<a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>.&nbsp;Powered by&nbsp;<a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>.&nbsp;<a href="https://brand.coingecko.com/resources/attribution-guide" target="_blank" rel="noreferrer">Attribution guide</a>.</p>
+        <p class="card-attribution">On-chain data provided by&nbsp;<a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>.&nbsp;Powered by&nbsp;<a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>.</p>
       </article>`;
-    }).join("");
+    };
+    const scoredTokens = tokens.filter((token) => token.verdict !== "INSUFFICIENT_DATA");
+    const warmingTokens = tokens.filter((token) => token.verdict === "INSUFFICIENT_DATA");
+    liveTarget.innerHTML = `${scoredTokens.map(renderTokenCard).join("")}${
+      warmingTokens.length
+        ? `<details class="warming-drawer"><summary>Warming up (${warmingTokens.length} mints collecting history)</summary><div class="warming-cards">${warmingTokens.map(renderTokenCard).join("")}</div></details>`
+        : ""
+    }`;
   }
 
   function renderPortfolio() {
     const tokens = summary?.tokens ?? [];
+    if (!portfolioInitialized) {
+      const pinned = tokens.filter((token) => token.source === "watchlist");
+      for (const token of pinned.length ? pinned : tokens) {
+        selectedPortfolioMints.add(token.tokenAddress);
+      }
+      portfolioInitialized = true;
+    }
     const query = trackedMintSearch.value.trim();
-    const matches = portfolio.searchTrackedMints(tokens, query);
+    const matches = sortTokens(portfolio.searchTrackedMints(tokens, query));
     const trackedAddresses = new Set(tokens.map((token) => token.tokenAddress));
     for (const address of selectedPortfolioMints) {
       if (!trackedAddresses.has(address)) selectedPortfolioMints.delete(address);
@@ -745,8 +771,6 @@
       ? summary.executorPreviews
       : [];
     const preview = previews.find((item) => item.tokenAddress === executorMintSelect.value);
-    executorLiveBadge.hidden = false;
-    executorSyntheticBadge.hidden = true;
     gateTraceSummary.textContent = "Dry-run gate trace (LIVE SNAPSHOT) – tap to expand";
 
     if (!previews.length) {
@@ -757,7 +781,7 @@
     }
 
     executorPreviewCopy.textContent =
-      "Simulation checks transaction mechanics only; this preview is simulated against a public holder wallet, not a real position. No transaction is sent.";
+      "Dry-run: builds an unsigned Jupiter Swap V2 exit and runs Solana RPC simulateTransaction against a public holder wallet. This watchlist simulation does not add the compact SHA-256 evidence Memo. Live sends stay locked.";
     if (!preview) {
       gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
       dryRunLog.textContent = "LIVE SNAPSHOT · Live previews unavailable until the next poll export.";
@@ -782,8 +806,7 @@
         </div>`;
     gateTarget.innerHTML = `<li class="gate-result-banner locked"><strong>Latest snapshot evaluation: ${esc(evaluation.verdict)}</strong>
       <span>${esc(displayAddress)} · <time datetime="${esc(evaluation.timestamp)}">${esc(evaluation.timestamp)}</time></span></li>
-      <li class="gate-item live-preview-item"><div class="gate-copy">${content}</div>
-        <span class="locked-badge live-preview-dry-run">DRY-RUN / NO TRANSACTION SENT</span></li>`;
+      <li class="gate-item live-preview-item"><div class="gate-copy">${content}</div></li>`;
     dryRunLog.textContent = traceLines
       ? traceLines.join("\n")
       : "No gate trace available for this mint; run simulate-live";
@@ -813,6 +836,10 @@
       button.setAttribute("aria-pressed", selected ? "true" : "false");
     }
     const liveWatchlist = mode === "live-watchlist";
+    executorModePill.textContent = liveWatchlist
+      ? "LIVE SIMULATION · NO TX SENT"
+      : "SYNTHETIC REPLAY · NO TX SENT";
+    executorModePill.className = liveWatchlist ? "badge live-snapshot" : "badge synthetic";
     gateTraceSummary.textContent = liveWatchlist
       ? "Dry-run gate trace (LIVE SNAPSHOT) – tap to expand"
       : "Dry-run gate trace (SYNTHETIC) – tap to expand";
@@ -821,12 +848,10 @@
     if (liveWatchlist) {
       renderLiveExecutorPreview();
     } else {
-      executorLiveBadge.hidden = true;
-      executorSyntheticBadge.hidden = false;
       gateTarget.innerHTML = "";
       dryRunLog.textContent = "";
       executorPreviewCopy.textContent =
-        "A mocked quote is checked against the safety gates for the selected replay point. Every displayed amount and gate result is SYNTHETIC; live execution remains locked.";
+        "A mocked quote is checked against the safety gates for the selected replay point. Every displayed amount and gate result is SYNTHETIC; live sends stay locked.";
       renderReplay();
     }
   }
@@ -874,26 +899,29 @@
   }
 
   function refreshAge() {
-    const lastPollAt = summary?.lastPoll?.at;
-    if (!lastPollAt || !Number.isFinite(Date.parse(lastPollAt))) {
+    const dataAsOf = summary?.dataAsOf;
+    if (!dataAsOf || !Number.isFinite(Date.parse(dataAsOf))) {
       statusAge.textContent = "Unavailable";
-      statusAge.title = "Data age as of export";
-      statusAge.setAttribute("aria-label", "Data age as of export");
+      statusAge.title = "Age of the latest exported observation";
+      statusAge.setAttribute("aria-label", "Age of the latest exported observation");
       staleFlag.textContent = "UNKNOWN";
       staleFlag.className = "badge";
       statusBar.classList.remove("stale");
-      return;
+    } else {
+      const ageMs = Math.max(0, Date.now() - Date.parse(dataAsOf));
+      const hours = Math.floor(ageMs / 3_600_000);
+      const minutes = Math.floor((ageMs % 3_600_000) / 60_000);
+      statusAge.textContent = `${hours}h ${minutes}m`;
+      statusAge.title = "Age of the latest exported observation";
+      statusAge.setAttribute("aria-label", "Age of the latest exported observation");
+      const stale = ageMs > staleAfterMs;
+      staleFlag.textContent = stale ? "STALE" : "FRESH";
+      staleFlag.className = stale ? "stale-flag" : "badge safe";
+      statusBar.classList.toggle("stale", stale);
     }
-    const ageMs = Math.max(0, Date.now() - Date.parse(lastPollAt));
-    const hours = Math.floor(ageMs / 3_600_000);
-    const minutes = Math.floor((ageMs % 3_600_000) / 60_000);
-    statusAge.textContent = `${hours}h ${minutes}m`;
-    const stale = ageMs > staleAfterMs;
-    statusAge.title = "Data age since last poll";
-    statusAge.setAttribute("aria-label", "Data age since last poll");
-    staleFlag.textContent = stale ? "STALE" : "FRESH";
-    staleFlag.className = stale ? "stale-flag" : "badge safe";
-    statusBar.classList.toggle("stale", stale);
+    document.querySelectorAll("[data-observed-at]").forEach((element) => {
+      element.textContent = relativeAge(element.dataset.observedAt);
+    });
   }
 
   function showExitEvidence(position) {
@@ -906,6 +934,14 @@
   }
 
   liveTarget.addEventListener("click", (event) => {
+    const inspectButton = event.target.closest("[data-inspect-mint]");
+    if (inspectButton) {
+      setExecutorMode("live-watchlist");
+      executorMintSelect.value = inspectButton.dataset.inspectMint;
+      renderLiveExecutorPreview();
+      document.querySelector("#executor-title").scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     const button = event.target.closest("[data-evidence-index]");
     if (button) openEvidence(Number(button.dataset.evidenceIndex));
   });

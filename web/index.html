@@ -15,39 +15,41 @@
     <header class="site-header" id="top">
       <a class="brand" href="#top" aria-label="ExitGuard home"><span class="brand-mark">E</span><span>EXITGUARD</span></a>
       <div class="header-actions">
-        <p class="pitch">Structural risk signals for Solana token positions.</p>
         <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false">Light</button>
       </div>
     </header>
 
     <section class="status-bar" aria-label="Export status">
       <!-- EXPORT_STATUS_START -->
-      <div><span class="status-label">LAST EXPORT</span><time id="status-exported" class="mono">Unavailable</time></div>
-      <div><span class="status-label">DATA AGE</span><span id="status-age" class="mono" title="Data age as of export" aria-label="Data age as of export">Unavailable</span></div>
-      <div><span class="status-label">TOKENS WATCHED</span><span id="status-tokens" class="mono">0</span></div>
-      <div><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono">unknown</span></div>
-      <span id="stale-flag" class="badge safe">UNKNOWN</span>
+      <div class="status-item">
+        <span class="status-label">DATA AGE</span>
+        <span><span id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">Unavailable</span> <span id="stale-flag" class="badge">UNKNOWN</span></span>
+      </div>
+      <div class="status-item"><span class="status-label">WATCHLIST</span><span id="status-watchlist" class="mono">0 scored · 0 warming up</span></div>
+      <div class="status-item"><span class="status-label">API CALLS</span><span id="status-requests" class="mono">Unavailable</span></div>
+      <div class="status-item"><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono poll-health unknown">unknown</span></div>
       <!-- EXPORT_STATUS_END -->
     </section>
 
     <main>
       <section class="dashboard-intro">
-        <p class="eyebrow">POSITION MONITOR / LIVE SNAPSHOT</p>
-        <h1>Signals over noise.</h1>
-        <p>Deterministic holder, concentration, and pinned-pool liquidity monitoring. Price alone never triggers an exit.</p>
+        <h1>A stop-loss watches price. ExitGuard watches structure.</h1>
+        <p>Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.</p>
+        <p class="architecture">CoinGecko observations flow into append-only snapshots, deterministic scoring, evidence traces and a static export; transaction previews are unsigned simulations behind separate execution gates.</p>
+        <ol class="process-strip" aria-label="ExitGuard process">
+          <li>Poll</li><li>Score</li><li>Trace</li><li>Simulate</li><li>Gate</li>
+        </ol>
       </section>
 
       <section aria-labelledby="live-title" class="section">
         <!-- TODO: Add CoinGecko brand assets only after brand-guideline review; the current attribution is text-only. -->
         <div class="section-heading">
-          <div><p class="eyebrow">WATCHLIST</p><h2 id="live-title">Risk dashboard</h2></div>
-          <span id="export-meta" class="source-note">Snapshot view</span>
+          <div><h2 id="live-title">Risk dashboard</h2></div>
         </div>
         <div id="live-cards" class="card-grid skeleton-container" aria-live="polite" aria-busy="true">
           <!-- LATEST_SNAPSHOT_START -->
 <div class="snapshot-fallback">
       <h3>Latest snapshot</h3>
-      <p class="snapshot-poll-health unknown">Last poll: unknown</p>
       <div class="snapshot-table-wrap">
         <table class="snapshot-table">
           <thead><tr><th scope="col">Mint</th><th scope="col">Verdict</th><th scope="col">Factors used</th><th scope="col">Unavailable</th><th scope="col">Last export</th><th scope="col">Data age</th></tr></thead>
@@ -59,27 +61,9 @@
         </div>
       </section>
 
-      <section aria-labelledby="portfolio-title" class="section portfolio-builder">
-        <div class="section-heading">
-          <div><p class="eyebrow">EXPORTED DATA ONLY</p><h2 id="portfolio-title">Portfolio builder</h2></div>
-          <span class="source-note">No browser API calls or keys</span>
-        </div>
-        <label for="tracked-mint-search">Search tracked Solana mints</label>
-        <input id="tracked-mint-search" type="search" autocomplete="off" placeholder="Search a mint address">
-        <p id="tracked-mint-search-status" class="section-copy" aria-live="polite"></p>
-        <ul id="tracked-mint-results" class="tracked-mint-list" aria-label="Tracked mints"></ul>
-        <h3>Selected portfolio verdicts</h3>
-        <dl id="portfolio-rollup" class="portfolio-rollup" aria-live="polite">
-          <div><dt>SAFE</dt><dd id="portfolio-safe">0</dd></div>
-          <div><dt>WATCH</dt><dd id="portfolio-watch">0</dd></div>
-          <div><dt>EXIT</dt><dd id="portfolio-exit">0</dd></div>
-          <div><dt>INSUFFICIENT_DATA</dt><dd id="portfolio-insufficient">0</dd></div>
-        </dl>
-      </section>
-
       <section aria-labelledby="replay-title" class="section replay-section">
         <div class="section-heading">
-          <div><p class="eyebrow">TIME-COMPRESSED WALKTHROUGH</p><h2 id="replay-title">Scenario replay</h2></div>
+          <div><h2 id="replay-title">Scenario replay</h2></div>
           <span class="badge synthetic">SYNTHETIC</span>
         </div>
         <div class="replay-controls">
@@ -104,12 +88,8 @@
 
       <section aria-labelledby="executor-title" class="section">
         <div class="section-heading">
-          <div><p class="eyebrow">NO TRANSACTION SENT</p><h2 id="executor-title">Executor preview</h2></div>
-          <div class="badge-stack">
-            <span id="executor-live-badge" class="badge live-snapshot">LIVE SNAPSHOT</span>
-            <span id="executor-synthetic-badge" class="badge synthetic" hidden>SYNTHETIC</span>
-            <span class="badge dry-run">DRY-RUN / NO TRANSACTION SENT</span>
-          </div>
+          <div><h2 id="executor-title">Executor preview</h2></div>
+          <span id="executor-mode-pill" class="badge live-snapshot">LIVE SIMULATION · NO TX SENT</span>
         </div>
         <div class="executor-preview-controls" role="group" aria-label="Executor preview mode">
           <button type="button" class="preview-mode-button active" data-preview-mode="live-watchlist" aria-pressed="true">Live watchlist</button>
@@ -117,7 +97,7 @@
           <label id="executor-mint-label" for="executor-mint-select">Watched mint</label>
           <select id="executor-mint-select" aria-label="Select watched mint"></select>
         </div>
-        <p id="executor-preview-copy" class="section-copy">Simulation against a public holder wallet, not a real position. No transaction is sent.</p>
+        <p id="executor-preview-copy" class="section-copy">Dry-run: builds an unsigned Jupiter Swap V2 exit and runs Solana RPC simulateTransaction against a public holder wallet. This watchlist simulation does not add the compact SHA-256 evidence Memo. Live sends stay locked.</p>
         <ul id="gate-list" class="gate-list"></ul>
         <details class="dry-run-terminal">
           <summary id="gate-trace-summary">Dry-run gate trace (LIVE SNAPSHOT) – tap to expand</summary>
@@ -125,16 +105,30 @@
         </details>
       </section>
 
+      <section aria-labelledby="portfolio-title" class="section portfolio-builder">
+        <div class="section-heading">
+          <div><h2 id="portfolio-title">Portfolio verdict check</h2></div>
+          <span class="source-note">No browser API calls or keys</span>
+        </div>
+        <label for="tracked-mint-search">Search tracked Solana mints</label>
+        <input id="tracked-mint-search" type="search" autocomplete="off" placeholder="Search a mint address">
+        <p id="tracked-mint-search-status" class="section-copy" aria-live="polite"></p>
+        <ul id="tracked-mint-results" class="tracked-mint-list" aria-label="Tracked mints"></ul>
+        <h3>Selected portfolio verdicts</h3>
+        <dl id="portfolio-rollup" class="portfolio-rollup" aria-live="polite">
+          <!-- PORTFOLIO_COUNTS_START -->
+          <div><dt>SAFE</dt><dd id="portfolio-safe">0</dd></div>
+          <div><dt>WATCH</dt><dd id="portfolio-watch">0</dd></div>
+          <div><dt>EXIT</dt><dd id="portfolio-exit">0</dd></div>
+          <div><dt>INSUFFICIENT_DATA</dt><dd id="portfolio-insufficient">0</dd></div>
+          <!-- PORTFOLIO_COUNTS_END -->
+        </dl>
+      </section>
+
       <section class="section info-grid">
         <article class="info-panel">
-          <p class="eyebrow">METHOD</p><h2>How it works</h2>
-          <p>ExitGuard compares holder counts over time, tracks the same top-holder cohort, and measures reserve changes for a pinned pool. Factors without sufficient or comparable history are UNAVAILABLE and are excluded from breach counting.</p>
-          <p>At least two factors must be available to decide: two breaches mean EXIT, one means WATCH, and none means SAFE. Fewer than two available factors means INSUFFICIENT DATA. Price alone never triggers an exit.</p>
-          <p>Replays use labelled synthetic scenarios. Live status is produced from locally exported snapshots.</p>
-        </article>
-        <article class="info-panel safety">
-          <p class="eyebrow">GUARDRAILS</p><h2>Safety model</h2>
-          <p>Dry-run is the default. UNAVAILABLE factors are not treated as breaches; when fewer than two structural factors are available, the engine reports INSUFFICIENT DATA. This demo never connects to a wallet or sends a transaction.</p>
+          <h2>How ExitGuard works</h2>
+          <p>Deterministic verdicts use comparable holder, top-holder concentration and pinned-pool liquidity history; unavailable factors are excluded, and fewer than two available factors fail closed as INSUFFICIENT_DATA. The dashboard reads static exported data, and transaction previews simulate unsigned transactions without sending them.</p>
           <p class="notice">Not financial advice. Hackathon prototype; signals may be delayed, incomplete, or wrong.</p>
         </article>
       </section>
@@ -142,7 +136,7 @@
 
     <dialog id="evidence-drawer" class="evidence-drawer" aria-labelledby="evidence-title">
       <div class="drawer-header">
-        <div><p id="evidence-eyebrow" class="eyebrow">DERIVED DATA TRACE</p><h2 id="evidence-title">Evidence</h2></div>
+        <div><h2 id="evidence-title">Data trail &amp; formulas</h2></div>
         <button id="evidence-close" class="icon-button" type="button" aria-label="Close evidence drawer">Close</button>
       </div>
       <div id="evidence-content" class="drawer-content"></div>
@@ -150,7 +144,7 @@
 
     <footer>
       <span>ExitGuard · deterministic monitoring</span>
-      <span>On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>. Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>. <a href="https://brand.coingecko.com/resources/attribution-guide" target="_blank" rel="noreferrer">Attribution guide</a>.</span>
+      <span>On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>. Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>.</span>
     </footer>
   </body>
 </html>
