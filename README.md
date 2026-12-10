@@ -84,6 +84,7 @@ The live-send gate requires `EXECUTE_LIVE=true` plus a positive per-trade maximu
 
 ## Verified
 
+- **2026-12-10** — `npm run lint` and `npm run typecheck` passed. `npm test` passed (143 tests across 26 files); `tests/web-export.test.ts` passed separately (17 tests) in both the working checkout and a fresh clone after `npm ci`.
 - **2026-12-10** — `npm run lint` and `npm run typecheck` passed with local state present and with `.exitguard/` moved aside. `npm test` passed three times (142 tests across 26 files each): once with local state present and twice with `.exitguard/` moved aside; `docs/simulations/` was absent for both clean-state runs.
 - **2026-12-10** — Poll workflow run `48485519420` logged six errored mints out of eleven, 63/133 requests used, and monthly usage of 3,409/20,000. Three pool-list responses failed validation because `reserve_in_usd` was null; three reached ten full pages without confirming a final page. The log did not show a request-cap stop or HTTP 429.
 - **2026-12-10** — GitHub Actions run history recorded `workflow_dispatch` poll starts at :07 and :37; `.github/workflows/poll.yml` declares the hourly :17 fallback.

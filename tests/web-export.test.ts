@@ -1,6 +1,7 @@
 import { copyFile, mkdtemp, readFile, mkdir, readdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 import { evidenced, type EvidenceContext } from "../src/evidence/evidence.js";
 import { parseRiskPolicy } from "../src/risk/policy.js";
@@ -269,6 +270,40 @@ async function addTurnoverEvidence(fixture: PollStatusFixture): Promise<void> {
 }
 
 describe("static web data export", () => {
+  it("passes a tracked-universe path to every exporter call", async () => {
+    const source = ts.createSourceFile(
+      "web-export.test.ts",
+      await readFile(new URL(import.meta.url), "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    const exportCalls: ts.CallExpression[] = [];
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "exportWebData"
+      ) {
+        exportCalls.push(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+
+    expect(exportCalls.length).toBeGreaterThan(0);
+    for (const call of exportCalls) {
+      const options = call.arguments[0];
+      expect(options && ts.isObjectLiteralExpression(options)).toBe(true);
+      if (!options || !ts.isObjectLiteralExpression(options)) continue;
+      expect(options.properties.some((property) =>
+        (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+        ts.isIdentifier(property.name) &&
+        property.name.text === "trackedUniversePath"
+      )).toBe(true);
+    }
+  });
+
   it("sorts verdicts by urgency and preserves order within a verdict", () => {
     const tokens = [
       { mint: "safe-1", verdict: "SAFE" },
@@ -862,9 +897,11 @@ describe("static web data export", () => {
     const snapshotHtmlPath = join(directory, "index.html");
     const outputDirectory = join(directory, "web", "data");
     const watchlistPath = join(directory, "watchlist.txt");
+    const trackedUniversePath = join(directory, "tracked-universe.json");
     const lastPollAt = new Date(Date.now() - 90 * 60_000 - 30_000).toISOString();
     await mkdir(outputDirectory, { recursive: true });
     await writeFile(watchlistPath, `${mint}\n`, "utf8");
+    await writeTrackedUniverse(trackedUniversePath, [mint]);
     const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
     const evidenceContext: EvidenceContext = {
       endpoint: `/onchain/networks/solana/tokens/${mint}/holders_chart`,
@@ -883,6 +920,7 @@ describe("static web data export", () => {
 
     await exportWebData({
       watchlistPath,
+      trackedUniversePath,
       snapshotRoot: join(directory, "snapshots"),
       pollerStatePath: join(directory, "missing-poller-state.json"),
       pollResultsPath: join(directory, "missing-poll-results.json"),
