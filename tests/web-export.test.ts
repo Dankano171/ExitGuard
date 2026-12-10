@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, readFile, mkdir, readdir, writeFile, rm } from "node:fs/promises";
+import { copyFile, cp, mkdtemp, readFile, mkdir, readdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ts from "typescript";
@@ -302,6 +302,52 @@ describe("static web data export", () => {
         property.name.text === "trackedUniversePath"
       )).toBe(true);
     }
+  });
+
+  it("preserves status IDs when exporting the same web directory repeatedly", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-idempotent-"));
+    const webDirectory = join(directory, "web");
+    await cp(join(process.cwd(), "web"), webDirectory, { recursive: true });
+
+    const watchlistPath = join(directory, "watchlist.txt");
+    const trackedUniversePath = join(directory, "tracked-universe.json");
+    await writeFile(watchlistPath, "", "utf8");
+    await writeTrackedUniverse(trackedUniversePath, []);
+    const snapshotHtmlPath = join(webDirectory, "index.html");
+    const statusIdsBefore = [...(await readFile(snapshotHtmlPath, "utf8"))
+      .matchAll(/\bid="(status-[^"]+)"/g)]
+      .map((match) => match[1]);
+    const exportOptions = {
+      watchlistPath,
+      trackedUniversePath,
+      snapshotRoot: join(directory, "snapshots"),
+      pollerStatePath: join(directory, "missing-poller-state.json"),
+      pollResultsPath: join(directory, "missing-poll-results.json"),
+      pollHealthPath: join(directory, "missing-poll-health.json"),
+      simulationPath: join(directory, "missing-live-simulation.json"),
+      simulationsDirectoryPath: join(directory, "missing-simulations"),
+      scenarioDirectory: join(process.cwd(), "scenarios"),
+      outputDirectory: join(webDirectory, "data"),
+      snapshotHtmlPath,
+      policy,
+    };
+
+    await exportWebData({ ...exportOptions, trackedUniversePath });
+    await exportWebData({ ...exportOptions, trackedUniversePath });
+
+    const secondExport = await readFile(snapshotHtmlPath, "utf8");
+    const statusIdsAfter = [...secondExport.matchAll(/\bid="(status-[^"]+)"/g)]
+      .map((match) => match[1]);
+    expect(statusIdsBefore).toEqual([
+      "status-age",
+      "status-watchlist",
+      "status-requests",
+      "status-last-poll",
+    ]);
+    expect(statusIdsAfter).toEqual(statusIdsBefore);
+    expect(secondExport).toContain(
+      'id="status-watchlist" class="mono">0 tracked · 0 scored · 0 warming up · 0 errored</span>',
+    );
   });
 
   it("sorts verdicts by urgency and preserves order within a verdict", () => {
@@ -1069,8 +1115,8 @@ describe("static web data export", () => {
     ];
 
     expect(html).toContain("A stop-loss watches price. ExitGuard watches structure.");
-    expect(html).toContain(
-      'id="status-watchlist" class="mono">0 tracked · 0 scored · 0 warming up · 0 errored</span>',
+    expect(html).toMatch(
+      /id="status-watchlist" class="mono">\d+ tracked · \d+ scored · \d+ warming up · \d+ errored<\/span>/,
     );
     expect(html).toContain("Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.");
     expect(sectionOrder.every((position) => position >= 0)).toBe(true);

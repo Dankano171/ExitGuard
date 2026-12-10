@@ -982,6 +982,15 @@ async function writeSnapshotHtml(
   }
   const statusContentStart = statusStart + statusStartMarker.length;
   const statusContent = statusBarContent(exportedAt, lastPoll, tokens, cumulativeRequests, dataAsOf);
+  const existingStatusIds = [...html.slice(statusContentStart, statusEnd).matchAll(/\bid="(status-[^"]+)"/g)]
+    .map((match) => match[1]!);
+  const renderedStatusIds = new Set(
+    [...statusContent.matchAll(/\bid="(status-[^"]+)"/g)].map((match) => match[1]!),
+  );
+  const missingStatusIds = existingStatusIds.filter((id) => !renderedStatusIds.has(id));
+  if (missingStatusIds.length > 0) {
+    throw new Error(`Web export status is missing existing IDs: ${missingStatusIds.join(", ")}`);
+  }
   const withStatus = `${html.slice(0, statusContentStart)}\n${statusContent}\n${html.slice(statusEnd)}`;
   const adjustedEnd = withStatus.indexOf(snapshotEndMarker);
   const adjustedStart = withStatus.indexOf(snapshotStartMarker);

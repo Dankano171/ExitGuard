@@ -31,6 +31,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --loglevel=error
 
+      - name: Run test suite
+        run: npm test
+
       - name: Restore poll state
         uses: actions/cache/restore@v6
         with:
@@ -119,9 +122,6 @@ jobs:
 
       - name: Export static demo data
         run: npm run export-web
-
-      - name: Run web export sensitivity test
-        run: npx vitest run tests/web-export.test.ts
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
