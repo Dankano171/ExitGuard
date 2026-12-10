@@ -374,16 +374,24 @@
       liveTarget.innerHTML = '<p class="empty-state"><strong>Loading live data.</strong><br>If data.js is unavailable, no live values are available.</p>';
       return;
     }
-    const pinnedTokens = tokens.some((token) => token.source === "watchlist")
-      ? tokens.filter((token) => token.source === "watchlist")
-      : tokens;
-    const warmingCount = pinnedTokens.filter((token) => token.verdict === "INSUFFICIENT_DATA").length;
-    statusWatchlist.textContent =
-      `${pinnedTokens.length - warmingCount} scored · ${warmingCount} warming up`;
+    const lastPoll = summary?.lastPoll;
+    const counts = summary?.watchlistCounts;
+    const fallbackErrors = lastPoll?.status === "success"
+      ? 0
+      : Math.min(
+        tokens.length,
+        Number(lastPoll?.message?.match(/\b(\d+)\s+of\s+\d+\s+mints errored\b/)?.[1] ?? 0),
+      );
+    const fallbackWarming = Math.max(0, Math.min(
+      tokens.filter((token) => token.verdict === "INSUFFICIENT_DATA").length - fallbackErrors,
+      tokens.length - fallbackErrors,
+    ));
+    statusWatchlist.textContent = counts
+      ? `${counts.tracked} tracked · ${counts.scored} scored · ${counts.warming} warming up · ${counts.errored} errored`
+      : `${tokens.length} tracked · ${tokens.length - fallbackErrors - fallbackWarming} scored · ${fallbackWarming} warming up · ${fallbackErrors} errored`;
     statusRequests.textContent = Number.isSafeInteger(summary?.cumulativeRequests)
       ? String(summary.cumulativeRequests)
       : "Unavailable";
-    const lastPoll = summary?.lastPoll;
     if (lastPoll?.status && lastPoll.status !== "unknown" && lastPoll.at) {
       const pollTime = new Date(lastPoll.at);
       statusLastPoll.textContent =
@@ -453,7 +461,8 @@
             sampleCount: liquidityStats?.sampleCount,
           })}
           <section class="metric-panel concentration-panel">
-            <div class="metric-heading"><h3>Top-holder concentration</h3><span class="${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? "breach-value " : ""}factor-value${token.factors.concentrationDrift.status === "UNAVAILABLE" ? " unavailable" : ""}">${token.factors.concentrationDrift.status === "AVAILABLE" ? signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp") : "not comparable"}${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? `<span class="breach-tag">BREACH · ${esc(concentrationSampleCount(token))} samples</span>` : ""}</span></div>
+            <div class="metric-heading"><h3>Top-holder concentration</h3><span class="${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? "breach-value " : ""}factor-value${token.factors.concentrationDrift.status === "UNAVAILABLE" ? " unavailable" : ""}">${token.factors.concentrationDrift.status === "AVAILABLE" ? signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp") : "not comparable"}${token.factors.concentrationDrift.breached && token.factors.concentrationDrift.status === "AVAILABLE" ? `<span class="breach-tag">${token.factors.concentrationDrift.reason === "cohort turnover during liquidity decay" ? "BREACH · cohort turnover" : `BREACH · ${esc(concentrationSampleCount(token))} samples`}</span>` : ""}</span></div>
+            ${token.factors.concentrationDrift.reason === "cohort turnover during liquidity decay" ? `<p class="metric-subline">Departed wallets: ${esc(token.factors.concentrationDrift.cohortTurnover.departedCount ?? "N/A")} · Net share leaving top 10: ${esc(signed(token.factors.concentrationDrift.cohortTurnover.netShareLeavingPp, " pp"))}</p>` : ""}
             ${donut(token)}
             <p class="series-caption">${token.series.top10Share?.length ? sampleCaption(concentrationStats) : "no comparable samples"}</p>
             <div class="metric-tools">${evidenceButton([...token.factors.concentrationDrift.evidence, ...(concentrationStats?.evidence ?? [])], "Evidence trace")}</div>

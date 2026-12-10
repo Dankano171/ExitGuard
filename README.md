@@ -1,204 +1,116 @@
 # ExitGuard
-Post-entry structural slow-rug monitor for Solana: holder, concentration and liquidity history with a deterministic verdict.
 
-ExitGuard is an autonomous Solana position watcher for slow-rug structure: it watches holder counts, holder-concentration drift, and pinned-pool liquidity decay using CoinGecko onchain data, then evaluates those signals with a deterministic engine before any execution decision. The engine never uses price as a factor by itself and can issue only SAFE, WATCH, EXIT, or INSUFFICIENT_DATA. Every displayed numeric result carries an evidence trace containing an endpoint template, key-free parameters, fetch timestamp, parsed value, and derivation.
+A stop-loss watches price. ExitGuard watches structure.
 
-## Live demo
+CoinGecko REST observations are stored as snapshots and evaluated by a deterministic risk engine; the dashboard is a static export, while transaction previews use Jupiter and Solana RPC simulation.
+
+## How it works
+
+1. **Poll** CoinGecko holder, top-holder, and pinned-pool observations.
+2. **Score** comparable history with configured deterministic rules; price is not an exit factor.
+3. **Trace** exported values to endpoint, key-free parameters, fetch time, and source value.
+4. **Simulate** an unsigned Jupiter swap transaction using Solana RPC simulation.
+5. **Gate** any live-send path separately behind the configured risk and execution checks.
 
 Live demo: https://dankano171.github.io/ExitGuard/
 
-## YouTube 
-
-https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht
-
-### Screenshots
-
+YouTube: https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht
 
 ![Live dashboard](docs/1796765596731.jpg)
 
-
 ![Replay chart](docs/1796765575429.jpg)
-
 
 ![Dry-run executor](docs/1796765553202.jpg)
 
-## Run it in 2 minutes
+## What is built (hackathon window: since 1 Dec)
 
-Requirements: Node.js 20 or later and npm. No API keys are needed for this synthetic demo path.
+- A static, phone-first dashboard with exported poll health, freshness, verdict-priority cards, warming-up grouping, evidence traces, and portfolio counts.
+- Deterministic SAFE, WATCH, EXIT, and INSUFFICIENT_DATA verdicts from holder decline, top-10 concentration drift, and pinned-pool reserve decay.
+- A cohort-turnover rule that can mark concentration breached during a pinned-pool liquidity breach when its configured turnover thresholds are met.
+- A CoinGecko poller with per-mint snapshots, pinned-pool discovery, cached candidate screening, a bounded request counter, and per-mint poll-error counts.
+- Synthetic time-compressed replay, static export, and evidence-backed triage from local snapshots.
+- Unsigned Jupiter/Solana simulations, including public-holder watchlist simulations that run without wallet secrets.
+
+## Run it in 2 minutes (no keys)
+
+Requires Node.js 20 or later and npm.
 
 ```bash
-npm install
-cp .env.example .env
+npm ci
 npm test
 npm run replay -- slow-rug --execute
 npm run export-web
 python3 -m http.server 4173 --directory web
 ```
 
-Open [http://localhost:4173](http://localhost:4173). The replay uses synthetic data and stays in dry-run preview mode. It does not create a wallet or send a transaction.
+Open http://localhost:4173. Replay uses synthetic inputs and mocked quote/simulation objects; it does not call a browser API, create a wallet, sign, or send. `export-web` reads local files and does not make CoinGecko requests.
 
-For live CoinGecko data, configure the CoinGecko variables in `.env`. For Jupiter simulations, configure `JUPITER_API_KEY` and `SOLANA_RPC_URL`. The public demo path above does not need them.
+## How CoinGecko API is used
 
-| Variable | Used by |
-|---|---|
-| `COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, `COINGECKO_KEY_HEADER` | CoinGecko-backed commands (`check`, `watch`, `poll:once`, `candidates`, and `simulate-live`) |
-| `COINGECKO_MAX_REQUESTS` | Per-client request limit |
-| `COINGECKO_RUN_REQUEST_CAP`, `COINGECKO_CREDIT_CAP` | Poll per-run and global request caps |
-| `WATCH_CYCLE_INTERVAL_MS` | Optional `watch` polling interval |
-| `JUPITER_API_KEY`, `SOLANA_RPC_URL` | Jupiter and real-RPC simulation |
-| `AGENT_WALLET_PUBKEY` | Public taker for `simulate-live`; never needed for the public demo |
-| `EXECUTE_LIVE`, `MAX_TRADE_USD`, `MAX_IMPACT_PCT`, `MAX_SLIPPAGE_BPS`, `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS`, `EXIT_COOLDOWN_HOURS`, `MAX_TRADES_PER_DAY`, `STOP_FILE` | Live-executor gates and limits |
-| `AGENT_WALLET_SECRET` | Required only by the explicitly enabled live-send path; never used by the demo or CI simulation |
+`COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, and `COINGECKO_KEY_HEADER` are supplied through the environment. The browser receives only static exported data, never API credentials.
 
-The primary poll trigger is an external cron dispatching the poll workflow every 30 minutes at :07 and :37. GitHub's hourly schedule at :17 is a fallback. The workflow gives CoinGecko credentials only to polling. Its separate `simulate:watchlist` step receives only `JUPITER_API_KEY`, `SOLANA_RPC_URL`, and `EXECUTE_LIVE=false`; it never receives `AGENT_WALLET_SECRET` or an agent wallet public key. This optional step is non-blocking and uses stored top-holder snapshots without extra CoinGecko requests.
-
-Run a live check with a Solana mint:
-
-```bash
-npm run check -- <mint>
-```
-
-### Run an unsigned live simulation
-
-1. Copy `.env.example` to `.env` if you have not already.
-2. Set `COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, and `COINGECKO_KEY_HEADER`; set `JUPITER_API_KEY` and `SOLANA_RPC_URL`; and set `AGENT_WALLET_PUBKEY` to the public key of a wallet holding the mint. Use a mainnet RPC URL to simulate against mainnet state.
-3. Keep `EXECUTE_LIVE=false` and the numeric safety settings in `.env.example` or set your own fail-closed limits. `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS` defaults to `0`. No wallet secret is required.
-4. Ensure local snapshots have enough history for the risk factors to be comparable, then run:
-
-   ```bash
-   npm run simulate-live -- <mint>
-   ```
-
-The command uses live CoinGecko, Jupiter `/order` and `/build`, and Solana RPC `simulateTransaction`. Its compact pipe-delimited Memo is `version|mint-prefix|verdict|full-evidence-SHA-256` and is limited to 160 UTF-8 bytes; the Memo program's documented upper bound is 566 bytes. The command checks serialized transaction size against Solana's 1,232-byte packet limit. If the swap plus compact Memo is still too large after one refreshed `/order` and `/build` retry using `maxAccounts=32`, it simulates the swap without the Memo and a separate memo-only transaction. The live executor is designed to send that memo-only transaction only after the swap confirms; live sends and that confirmation sequence have not been demonstrated. `maxAccounts` is used on `/build`, not `/order`. The command never loads a wallet secret, signs, or sends—even if `EXECUTE_LIVE=true`.
-
-## How Coingecko API is used
-
-ExitGuard reads real CoinGecko onchain responses from fixtures and live requests; it does not invent endpoint fields. The REST paths below are exact relative paths used by the implementation.
-
-| Endpoint | Purpose in ExitGuard | Analyst plan / verification |
+| Purpose | Relative endpoint called by the code | Plan evidence |
 |---|---|---|
-| `GET /onchain/networks/solana/tokens/{token_address}/holders_chart?days=7` | Holder-count history and 24h/72h holder change | Analyst or above according to the reference; live HTTP 200 verified |
-| `GET /onchain/networks/solana/tokens/{token_address}/top_holders?holders=40` | Eligible top-holder addresses and concentration drift | Analyst or above according to the reference; live HTTP 200 verified |
-| `GET /onchain/networks/solana/tokens/{token_address}/pools?page={1..10}` | Discover and pin the highest-liquidity pool first seen for a mint | Live path and fields verified; minimum plan not established in project evidence |
-| `GET /onchain/networks/solana/pools/{pool_address}?include_composition=true` | Point-in-time pool reserve, base liquidity, quote liquidity | HTTP 200 verified; minimum plan not established in project evidence |
-| `GET /onchain/simple/networks/solana/token_price/{addresses}` | Optional token price evidence; price is never used as an exit factor | HTTP 200 verified; minimum plan not established in project evidence |
-| `GET /onchain/networks/solana/tokens/{token_address}/info` | Candidate token metadata, categories, and holder count | HTTP 200 verified; minimum plan not established in project evidence |
-| `GET /onchain/pools/megafilter?...` | Candidate discovery pool filtering | Analyst or above according to the reference; live HTTP 200 verified |
-| `GET /onchain/networks/solana/pools/{pool_address}/ohlcv/minute?aggregate=1&limit=100` | Optional probe of minute OHLCV data | HTTP 200 verified; minimum plan not established in project evidence |
-| `GET /onchain/wallets/{address}/balances?networks=solana` | Optional read-only wallet-balance research | Analyst or above according to the reference; live HTTP 200 verified |
-| `wss://stream.coingecko.com/v1` (`OnchainOHLCV`) | Optional live pool OHLCV stream probe | Basic or above according to the reference; partial live verification only |
+| Holder history | `GET /onchain/networks/solana/tokens/{mint}/holders_chart?days=7` | Analyst or above per the reference notes in `docs/ENDPOINTS.md`. |
+| Top-holder snapshots | `GET /onchain/networks/solana/tokens/{mint}/top_holders?holders=40` | Analyst or above per the reference notes in `docs/ENDPOINTS.md`. |
+| Pin a pool for a tracked mint | `GET /onchain/networks/solana/tokens/{mint}/pools?page={1..10}` | The poller scans at most ten pages and selects the greatest returned `reserve_in_usd`; minimum plan is not established in project evidence. |
+| Read pinned-pool liquidity | `GET /onchain/networks/solana/pools/{pool}?include_composition=true` | Minimum plan is not established in project evidence. |
+| Candidate pool screen | `GET /onchain/pools/megafilter` with configured filters | Analyst or above per the reference notes in `docs/ENDPOINTS.md`. |
+| Candidate metadata and history | `GET /onchain/networks/solana/tokens/{mint}/info` and `GET /onchain/networks/solana/tokens/{mint}/holders_chart?days=7` | The minimum plan for token info is not established in project evidence; holder history is Analyst or above per the reference notes. |
 
-Each already-pinned mint uses three CoinGecko requests per poll: holders-chart, top-holders, and pinned-pool details. A first poll also discovers the pinned pool; the recorded fixture counter shows five requests for that case (two pool-list pages plus pool details). The poll refreshes the megafilter candidate screen at most once per 24 hours, using the filters in `config/candidates.json`, and tracks up to 16 additional mints. New candidates remain tracked for at least seven days. The daily screen uses one megafilter call plus at most two calls per candidate (33 maximum). The run cap is 133, sized for 20 first-poll mints at the measured five-call cost plus the 33-call screen; the global cap remains 20,000. The primary poll trigger is an external cron dispatching the workflow every 30 minutes at :07 and :37; GitHub's hourly schedule at :17 is a fallback. Manual dispatch is also supported. The workflow exports and deploys in the same run and records the last poll outcome in the dashboard. REST credit costs and the exact account plan remain unverified. `check` additionally requests onchain token price; the probe command can request pool OHLCV and wallet balances.
+For a mint whose pool is already pinned, `poll:once` uses three CoinGecko requests: holder chart, top holders, and pool details. First-time pool discovery adds one to ten pool-list requests, then pool details if a pool is confirmed. Candidate refresh is cached for 24 hours and has a code-level maximum of 33 requests (one megafilter request plus at most two lookups for each of up to 16 candidates).
 
-Before export, the workflow attempts public-holder transaction simulations using up to eight wallets from each mint's latest stored top-holder snapshot. The step caps itself at 40 Jupiter and 40 RPC calls per run, caches sanitized per-mint results in `.exitguard/simulations/`, and reuses a result for two hours while its risk verdict remains unchanged. It is explicitly dry-run, has no agent wallet credentials, and is configured to continue on failure or timeout so it cannot block export or deployment.
+The poll workflow sets a 133-request per-run cap and a 20,000-request monthly cap. The default local `COINGECKO_MAX_REQUESTS` is 100, and `.env.example` keeps the local per-run cap at 100; `poll:once` uses that separate run-cap setting. The repository workflow schedules an hourly fallback at minute 17 and allows `workflow_dispatch`. GitHub run history shows dispatched polls at minutes 07 and 37; the external dispatcher itself is not configured in this repository.
 
-The WebSocket OnchainOHLCV stream fields are only partially verified: live attempts received updates but did not complete three-update verification, and the polling/data engine does not use WebSocket data.
+Attribution: On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Powered by [CoinGecko API](https://www.coingecko.com/en/api/).
 
 ## How Solana is used
 
-- CoinGecko supplies Solana mint, holder, pool, concentration, and liquidity observations; the poller stores snapshots under `.exitguard/`.
-- Jupiter Swap V2 `/order` supplies a quote and `/build` supplies transaction instructions. Jupiter credentials are sent in the `x-api-key` header.
-- `npm run simulate-live -- <mint>` gets current position data, builds an unsigned swap, adds the compact evidence Memo when it fits, checks serialized size against Solana's 1,232-byte packet limit, then calls the configured RPC's `simulateTransaction` with signature verification disabled and recent-blockhash replacement enabled. On an oversized swap-plus-Memo it refreshes the route once with `maxAccounts=32`, then can simulate the swap and a separate memo-only transaction. This command does not sign or send.
-- `npm run simulate:watchlist` takes candidate takers from each mint's stored top-holder snapshot, tries up to eight in order, and uses Jupiter `/order` plus `/build` followed by real-RPC `simulateTransaction`. It stops on the first successful simulation, applies 40-call caps for Jupiter and RPC, and caches sanitized results for two hours.
-- The CI watchlist simulation uses public holder wallets, not actual position wallets. It never receives, reads, or requires an agent secret key; `EXECUTE_LIVE=false`, and the step cannot send a transaction. The CI poll run on 2026-12-09 returned PASS simulations for 3 of 4 watched mints; the remaining mint had no simulatable holder.
-- The separate `npm run guard -- <mint>` command is the gated live-send path. A live swap and follow-up memo send are not implied by either simulation command.
+- Jupiter Swap V2 `/swap/v2/order` and `/swap/v2/build` provide the quote and unsigned transaction instructions.
+- The executor checks serialized transactions against Solana's 1,232-byte packet limit. The `simulate-live` path can attach a compact Memo containing a version, mint prefix, verdict, and SHA-256 evidence digest; the compact message is capped at 160 bytes.
+- Solana RPC `simulateTransaction` is called with signature verification disabled and recent-blockhash replacement enabled. These commands simulate; they do not sign or send.
+- CI's `simulate:watchlist` chooses public holder wallets from stored top-holder snapshots, uses Jupiter and RPC, and sets `EXECUTE_LIVE=false`. This path does **not** attach the compact evidence Memo.
+- `guard` is the separately gated live-send command. It requires the execution configuration, a wallet secret for the send path, an EXIT verdict, holdings, trade/impact/slippage limits, cooldown and daily-limit checks, and an absent STOP file. No live send or mainnet confirmation is verified.
 
-### Grounded triage
+## Risk engine and safety gates
 
-Run `npm run agent:triage` to produce `docs/triage-report.md` and `docs/triage-report.json` from the watchlist's stored holder, concentration, and liquidity snapshots. It makes no CoinGecko requests, uses fixed templates without an LLM key, and includes only deterministic verdicts and breached-factor figures tied to evidence endpoints and fetch times. The validator checks each figure and endpoint against that mint's stored risk evidence before either report is written; invalid output fails closed. Running `npm run candidates` separately stores its megafilter screening result in `.exitguard/candidate-screening.json`, which triage includes when available. Any LLM credentials are ignored; no rephrasing request is made.
+Risk decisions are deterministic; the engine does not use price alone or an LLM. Configured thresholds are holder decline of -10% over 24h or -20% over 72h, top-10 concentration increase of +5 percentage points, and pinned-pool reserve decay of -20%. Holder coverage requires 72 hours; point-history factors require comparable observations spanning at least 24 hours. At least two factors must be available; two or more breaches produce EXIT, one produces WATCH, and none produces SAFE. Fewer than two available factors produce INSUFFICIENT_DATA.
 
-## Safety model
+The cohort-turnover rule is enabled in `config/policy.json`: during a breached pinned-pool liquidity factor, at least five departed top-10 wallets and at least 2.0 percentage points of net share leaving are required for concentration to be treated as available and breached. It does not change the exact-cohort concentration comparison.
 
-Live execution is dry-run by default. The executor refuses unless every applicable gate passes:
-
-| Gate | Default |
-|---|---|
-| `EXECUTE_LIVE` | `false` |
-| `MAX_TRADE_USD` | `5` USD |
-| `MAX_IMPACT_PCT` | `3` percent |
-| `MAX_SLIPPAGE_BPS` | `300` basis points |
-| `MAX_COMPUTE_UNIT_PRICE_MICRO_LAMPORTS` | `0` micro-lamports per compute unit |
-| `EXIT_COOLDOWN_HOURS` | `6` hours |
-| `MAX_TRADES_PER_DAY` | `2` |
-| STOP file | A file named `STOP`, or `STOP_FILE` if configured |
-
-Required safe configuration also includes `SOLANA_RPC_URL`, `AGENT_WALLET_PUBKEY`, and `AGENT_WALLET_SECRET` for an actually enabled live send. The secret is read only inside the live-send path, never logged or persisted. CoinGecko, Jupiter, wallet, and execution environment variables are secrets-only; CI polls never receive wallet secrets or execute-live authorization.
-
-Numeric guards are fail closed. A missing, non-finite, negative, or wrongly shaped numeric value refuses the operation. Absolute price-impact comparison is used for the impact gate. Stop-file presence, missing holdings, cooldown failure, daily-limit failure, and missing configuration all block execution. The default compact memo is capped at 160 UTF-8 bytes; all memo transactions enforce the 566-byte program limit.
-
-## Risk engine rules
-
-The deterministic factors and thresholds are configured in `config/policy.json`:
-
-| Factor | Threshold | Coverage |
-|---|---:|---|
-| Holder decline 24h | `-10%` | 72h holder history |
-| Holder decline 72h | `-20%` | 72h holder history |
-| Top-10 concentration drift | `+5` percentage points | 24h, at least 2 comparable snapshots |
-| Pinned-pool reserve decay | `-20%` | 24h, at least 2 pinned-pool snapshots |
-| Top-10 cohort turnover during liquidity decay | At least `5` departed wallets and `2.0` pp net share leaving | Comparable top-10 snapshots; only when pinned-pool reserve decay is breached |
-
-When pinned-pool reserve decay is breached, the enabled turnover rule promotes concentration to AVAILABLE and BREACHED with reason `cohort turnover during liquidity decay` only when both configured thresholds are met. It fails closed if any count or share is missing or non-finite. Both thresholds (`turnoverMinWallets`, default `5`, and `turnoverMinNetSharePp`, default `2.0`) and the `enabled` flag are configured in `config/policy.json`. Every evaluation evidences departed and entrant wallet counts, both supply shares, net share leaving the top 10, the compared snapshot timestamps, and both thresholds. This rule does not alter the exact-cohort comparison used for concentration drift.
-
-Weights are 40/30/30 for holder/concentration/liquidity. A factor with insufficient or non-comparable history is UNAVAILABLE and cannot force INSUFFICIENT_DATA by itself. At least two factors must be available. Two or more available breaches produce EXIT, exactly one produces WATCH, and no breaches produce SAFE. Fewer than two available factors produce INSUFFICIENT_DATA. Price alone never contributes.
-
-## Architecture
-
-```text
-CoinGecko REST / onchain endpoints
-                |
-                v
-       tiered poller or check
-                |
-                v
-     append-only snapshot store
-    .exitguard/snapshots/*.jsonl
-                |
-                v
- deterministic risk engine
-      coverage + evidence
-                |
-        +-------+-------+
-        v               v
-  report / executor  web export
-  Jupiter + Solana   web/data/*.json
-```
-
-## What is built
-
-- Deterministic cohort-turnover evidence and the configured liquidity-decay interaction, preserving exact-cohort concentration comparisons.
-- Executor previews in the exported dashboard, including sanitized simulation results and dry-run/live-snapshot status.
-- Public-holder watchlist simulations using Jupiter and real Solana RPC simulation, with bounded calls and sanitized caching.
-- Up to 16 additional megafilter candidates in the tracked universe, retained for at least seven days and included in the exported dashboard summary.
-- A searchable portfolio verdict check that preselects the pinned watchlist and rolls up counts from static exported data only; judges can try it on the [dashboard](https://dankano171.github.io/ExitGuard/).
-- A phone-first static dashboard with verdict-priority sorting, a collapsed warming-up group, EXIT-to-preview navigation, and success/partial/failure poll status. Freshness is based on the latest exported observation, and partial runs include the number of errored mints; export tests use an isolated three-mint fixture for each poll outcome.
-- Poll-health reporting and an external cron dispatch every 30 minutes at :07 and :37, with GitHub's hourly schedule as a fallback.
-- CoinGecko snapshots, deterministic risk evaluation, synthetic replay, and static dashboard export.
-- Grounded triage builds evidence-linked Markdown and JSON reports from stored watchlist snapshots; run `npm run agent:triage` to generate and inspect them.
+The live-send gate requires `EXECUTE_LIVE=true` plus a positive per-trade maximum, impact and slippage limits, cooldown, daily trade limit, wallet holdings, valid wallet/RPC configuration, and no STOP file. The `.env.example` values are configuration examples, not evidence that a live send has been exercised.
 
 ## Verified
 
-- On 2026-12-10, `npm run lint` and `npm run typecheck` passed. `npm test` passed normally and with `.exitguard/` moved aside, reporting 140 passing tests across 26 test files in both runs. `docs/simulations/` was absent for the clean-state run. The web export tests cover success, partial, and failure poll outcomes; portfolio counts from a controlled fixture; verdict ordering; warming-up display; attribution; and local-only browser assets.
-- CI poll run on 2026-12-09 produced PASS simulations for 3 of 4 watched mints; the remaining mint had no simulatable public holder.
+- **2026-12-10** — `npm run lint` and `npm run typecheck` passed with local state present and with `.exitguard/` moved aside. `npm test` passed three times (142 tests across 26 files each): once with local state present and twice with `.exitguard/` moved aside; `docs/simulations/` was absent for both clean-state runs.
+- **2026-12-10** — Poll workflow run `48485519420` logged six errored mints out of eleven, 63/133 requests used, and monthly usage of 3,409/20,000. Three pool-list responses failed validation because `reserve_in_usd` was null; three reached ten full pages without confirming a final page. The log did not show a request-cap stop or HTTP 429.
+- **2026-12-10** — GitHub Actions run history recorded `workflow_dispatch` poll starts at :07 and :37; `.github/workflows/poll.yml` declares the hourly :17 fallback.
+- **2026-12-05** — `docs/ENDPOINTS.md` records HTTP 200 results for the listed live CoinGecko REST probes; this verifies access for the configured key at that time, not the account's plan.
+- **2026-12-06** — `docs/ENDPOINTS.md` records a successful read-only Jupiter quote probe; it does not verify signing, sending, or transaction confirmation.
 
 ## Limits and why
 
-- Triage reads stored snapshots only and makes no live CoinGecko requests; without adequate comparable history, risk factors can be unavailable. Concentration drift and pinned-pool liquidity decay require comparable snapshots spanning 24 hours.
-- Newly tracked mints are evaluated only with samples at or after their tracking start. All factors stay UNAVAILABLE and the verdict stays INSUFFICIENT_DATA until enough comparable history is accumulated; this avoids treating pre-tracking chart backfill as observed position history.
-- The dashboard's overall data age reflects the newest exported observation; check individual card ages when one mint may have older data. A partial poll status reports errored mints even when the remaining poll results were exported. The poll-status export tests use explicit temporary input paths and fixed fixtures, so they do not depend on `.exitguard/` or `docs/simulations/` contents.
-- The per-run cap is based on the measured five-call first-poll path; if a pool requires more than the recorded two discovery pages, the cap can stop polling before all tracked mints finish. Failed requests remain visible as poll errors.
-- The triage command was validated by tests but was not run against the current local snapshot store; generated reports depend on the snapshots available where it is run. Cached candidate screening is optional and appears only if `npm run candidates` has produced its cache.
-- CI simulations use public holder wallets, not actual position wallets. The 2026-12-09 run had no simulatable holder for one mint, and that result does not verify other mints, routes, or RPC providers.
-- The public-holder `simulate:watchlist` path builds and simulates an unsigned Jupiter Swap V2 transaction but does not attach the compact SHA-256 evidence Memo; that memo is built by the separate `simulate-live` path.
-- No live swap send, evidence-memo send, or final transaction confirmation has been demonstrated; live sends remain gated until explicitly configured and the required EXIT verdict is available.
-- WebSocket OnchainOHLCV is only partially verified: live attempts received updates but did not complete the required three-update verification. The risk engine does not use it.
-- CoinGecko REST credit costs, account-specific rate-limit headers, and the configured account's exact plan are unverified.
-- A confirmed swap followed by a failed memo send, wallet fee balance, and live-send recovery behavior have not been demonstrated.
+- New mints need comparable history: up to 72 hours for holder factors and at least 24 hours for concentration/liquidity point comparisons. Until then, unavailable factors fail closed.
+- The dashboard is static and makes no browser API calls; keys remain on the server/CLI side.
+- Public-holder simulations use top-holder wallets, not actual position wallets; a mint may have no valid simulatable holder in its saved snapshot.
+- Live sends and mainnet confirmations have not been demonstrated. WebSocket OnchainOHLCV has only partial verification and is unused by the risk engine.
+- CoinGecko REST credit costs and the configured account's exact plan are unverified.
+- In the **2026-12-10** poll run cited above, all six partial errors came from pool discovery: three responses had null `reserve_in_usd` values rejected by the parser, and three searches filled all ten pages without confirming the final page. The run used 63 of 133 per-run requests and 3,409 of the 20,000 monthly requests; neither cap nor a 429 rate limit caused those six errors.
+- The suggested **2026-12-09** episode (six wallets out, 8.1 percentage points leaving, liquidity at -31.6%, later SAFE) is omitted: the saved triage report contains no breached-factor figures, and the available local snapshot evidence does not verify that episode or its later recovery.
 
-## Attribution and caveats
+## Judge reproducibility notes
 
-On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Powered by [CoinGecko API](https://www.coingecko.com/en/api/).
+- No keys: `npm test`, `npm run replay -- slow-rug --execute`, and `npm run agent:triage` (triage reads local snapshots). `npm run export-web` also makes no API requests and exports the local files available.
+- CoinGecko access: `probe`, `check`, `watch`, `poll:once`, and `candidates` need the configured CoinGecko base URL, key, and header name.
+- `simulate-live` needs CoinGecko Analyst-level access for the holder endpoints, `JUPITER_API_KEY`, `SOLANA_RPC_URL`, `AGENT_WALLET_PUBKEY`, and local snapshots with sufficient history. It also requires the execution configuration values validated by the CLI; it does not need `AGENT_WALLET_SECRET`.
+- `simulate:watchlist` needs `JUPITER_API_KEY`, `SOLANA_RPC_URL`, and usable saved top-holder snapshots; it does not make CoinGecko calls.
+- `quote-test` uses Jupiter Price V3 and Swap V2 `/order`; the recorded guide says a key is optional under Jupiter's keyless limits. `ws-check` requires its CoinGecko WebSocket configuration and is not used by the engine.
+- `guard` is not a demo command: its live-send path additionally needs `AGENT_WALLET_SECRET` and all gates to pass.
 
-Attribution guide: https://brand.coingecko.com/resources/attribution-guide
+## CLI reference, safety disclaimer, and attribution
 
-This project is a hackathon prototype, not financial advice. ExitGuard can be wrong, delayed, or incomplete.
+Available package scripts include `probe`, `check`, `watch`, `poll:once`, `replay`, `guard`, `simulate-live`, `simulate:watchlist`, `agent:triage`, `quote-test`, `verify-report`, `export-web`, `candidates`, and `ws-check`. Argument forms are shown above where relevant; inspect each command's usage output for required positional arguments.
+
+ExitGuard is a hackathon prototype, not financial advice. Signals can be delayed, incomplete, or wrong; do not treat a simulation as a successful trade.
+
+On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Powered by [CoinGecko API](https://www.coingecko.com/en/api/). See the [CoinGecko attribution guide](https://brand.coingecko.com/resources/attribution-guide).

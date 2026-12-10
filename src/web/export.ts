@@ -392,6 +392,12 @@ function projectReport(
       concentrationDrift: {
         status: concentration.status,
         unavailableReason: concentration.unavailableReason,
+        reason: concentration.reason,
+        cohortTurnover: {
+          departedCount: report.cohortTurnover.departedWalletCount.value,
+          netShareLeavingPp:
+            report.cohortTurnover.netShareLeavingTop10PctPoints.value,
+        },
         changeTop10PctPoints: concentration.changeTop10PctPoints?.value ?? null,
         thresholdPctPoints: concentration.thresholdPctPoints.value,
         breached: concentration.breached,
@@ -776,6 +782,50 @@ function pinnedWatchlistTokens<T extends { source?: string }>(tokens: T[]): T[] 
     : tokens;
 }
 
+interface WatchlistCounts {
+  tracked: number;
+  scored: number;
+  warming: number;
+  errored: number;
+}
+
+function watchlistCounts(
+  tokens: Array<{ verdict: string; pollErrorCount?: number | null }>,
+  lastPoll: LastPollStatus,
+): WatchlistCounts {
+  const tracked = tokens.length;
+  const hasPerMintResults = tokens.every((token) =>
+    Number.isSafeInteger(token.pollErrorCount) && (token.pollErrorCount ?? -1) >= 0
+  );
+  if (hasPerMintResults) {
+    const successfulTokens = tokens.filter((token) => token.pollErrorCount === 0);
+    const warming = successfulTokens.filter((token) =>
+      token.verdict === "INSUFFICIENT_DATA"
+    ).length;
+    return {
+      tracked,
+      scored: successfulTokens.length - warming,
+      warming,
+      errored: tracked - successfulTokens.length,
+    };
+  }
+
+  const errorsMatch = lastPoll.message?.match(/\b(\d+)\s+of\s+\d+\s+mints errored\b/);
+  const errored = lastPoll.status === "success"
+    ? 0
+    : Math.min(tracked, errorsMatch ? Number(errorsMatch[1]) : 0);
+  const warmingFromVerdicts = tokens.filter((token) =>
+    token.verdict === "INSUFFICIENT_DATA"
+  ).length;
+  const warming = Math.max(0, Math.min(warmingFromVerdicts - errored, tracked - errored));
+  return {
+    tracked,
+    scored: tracked - errored - warming,
+    warming,
+    errored,
+  };
+}
+
 function dataAgeMilliseconds(
   exportedAt: string,
   dataAsOf: string | null,
@@ -788,16 +838,14 @@ function dataAgeMilliseconds(
 function statusBarContent(
   exportedAt: string,
   lastPoll: LastPollStatus,
-  tokens: Array<{ verdict: string; source?: string }>,
+  tokens: Array<{ verdict: string; source?: string; pollErrorCount?: number | null }>,
   cumulativeRequests: number | null,
   dataAsOf: string | null,
 ): string {
   const ageMilliseconds = dataAgeMilliseconds(exportedAt, dataAsOf);
   const ageMinutes = ageMilliseconds === null ? null : Math.floor(ageMilliseconds / 60_000);
   const stale = ageMilliseconds !== null && ageMilliseconds > 90 * 60_000;
-  const pinnedMints = pinnedWatchlistTokens(tokens);
-  const warming = pinnedMints.filter((token) => token.verdict === "INSUFFICIENT_DATA").length;
-  const scored = pinnedMints.length - warming;
+  const counts = watchlistCounts(tokens, lastPoll);
   const pollLabel = lastPoll.status === "unknown" || !lastPoll.at
     ? "unknown"
     : `${lastPoll.status}${lastPoll.message ? ` · ${escapeHtml(lastPoll.message)}` : ""} at ${escapeHtml(lastPoll.at)}`;
@@ -807,7 +855,7 @@ function statusBarContent(
         <span class="status-label">DATA AGE</span>
         <span><span id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">${escapeHtml(formatDataAge(ageMinutes))}</span> <span id="stale-flag" class="${freshnessClass}">${freshness}</span></span>
       </div>
-      <div class="status-item"><span class="status-label">WATCHLIST</span><span id="status-watchlist" class="mono">${scored} scored · ${warming} warming up</span></div>
+      <div class="status-item"><span class="status-label">WATCHLIST</span><span id="status-watchlist" class="mono">${counts.tracked} tracked · ${counts.scored} scored · ${counts.warming} warming up · ${counts.errored} errored</span></div>
       <div class="status-item"><span class="status-label">API CALLS</span><span id="status-requests" class="mono">${cumulativeRequests === null ? "Unavailable" : cumulativeRequests}</span></div>
       <div class="status-item"><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono poll-health ${lastPoll.status}">${pollLabel}</span></div>`;
 }
@@ -972,6 +1020,51 @@ async function readCumulativeRequestCount(path: string): Promise<number | null> 
   }
 }
 
+interface PollErrorCounts {
+  byMint: Map<string, number>;
+  complete: boolean;
+}
+
+async function readPollErrorCounts(path: string): Promise<PollErrorCounts> {
+  let contents: string;
+  try {
+    contents = await readFile(path, "utf8");
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return { byMint: new Map(), complete: false };
+    }
+    throw error;
+  }
+  const parsed: unknown = JSON.parse(contents);
+  if (!Array.isArray(parsed)) {
+    throw new Error("Persisted poll results are invalid");
+  }
+  const byMint = new Map<string, number>();
+  let complete = parsed.length > 0;
+  for (const value of parsed) {
+    if (
+      typeof value !== "object" || value === null || Array.isArray(value) ||
+      !("mint" in value) || typeof value.mint !== "string"
+    ) {
+      throw new Error("Persisted poll result has an invalid shape");
+    }
+    if (!("errorCount" in value)) {
+      complete = false;
+      continue;
+    }
+    if (
+      typeof value.errorCount !== "number" ||
+      !Number.isSafeInteger(value.errorCount) ||
+      value.errorCount < 0 ||
+      byMint.has(value.mint)
+    ) {
+      throw new Error("Persisted poll error count is invalid");
+    }
+    byMint.set(value.mint, value.errorCount);
+  }
+  return { byMint, complete };
+}
+
 async function readLastPoll(
   path: string,
   healthPath?: string,
@@ -1083,6 +1176,9 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     options.pollResultsPath ?? resolve(process.cwd(), ".exitguard", "poll-once-results.json"),
     options.pollHealthPath,
   );
+  const pollErrorCounts = await readPollErrorCounts(
+    options.pollResultsPath ?? resolve(process.cwd(), ".exitguard", "poll-once-results.json"),
+  );
   const liveTokens = [];
   const executorPreviews: ExecutorPreview[] = [];
   let latestDataAt: string | null = null;
@@ -1154,6 +1250,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       ...projected,
       source: trackedMint.source,
       trackingSince,
+      pollErrorCount: pollErrorCounts.byMint.get(tokenAddress) ?? null,
       dataAsOf,
       dataAgeMinutes,
       factorSeriesStats: {
@@ -1174,6 +1271,16 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     dataAsOf: latestDataAt,
     tokensWatched: trackedMints.length,
     lastPoll,
+    watchlistCounts: pollErrorCounts.complete &&
+      trackedMints.every((trackedMint) => pollErrorCounts.byMint.has(trackedMint.mintAddress))
+      ? watchlistCounts(
+        liveTokens.map((token) => ({
+          verdict: token.verdict,
+          pollErrorCount: token.pollErrorCount,
+        })),
+        lastPoll,
+      )
+      : watchlistCounts(liveTokens, lastPoll),
     ...(cumulativeRequests === null ? {} : { cumulativeRequests }),
     executorPreviews,
     tokens: liveTokens,

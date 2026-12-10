@@ -182,6 +182,13 @@ async function exportPollStatusFixture(
     at: lastPollAt,
     ...(message ? { message } : {}),
   }), "utf8");
+  if (status !== "failure") {
+    await writeFile(fixture.pollResultsPath, JSON.stringify(fixture.mints.map((mintAddress, index) => ({
+      mint: mintAddress,
+      verdict: index === 1 ? "EXIT" : index === 2 ? "INSUFFICIENT_DATA" : "SAFE",
+      errorCount: status === "partial" && index === 0 ? 1 : 0,
+    }))), "utf8");
+  }
   await exportWebData({
     watchlistPath: fixture.watchlistPath,
     trackedUniversePath: fixture.trackedUniversePath,
@@ -197,6 +204,68 @@ async function exportPollStatusFixture(
     policy,
   });
   return readFile(fixture.snapshotHtmlPath, "utf8");
+}
+
+async function addTurnoverEvidence(fixture: PollStatusFixture): Promise<void> {
+  const store = new SnapshotStore(fixture.snapshotRoot);
+  const currentMint = fixture.mints[0];
+  const latest = Date.now() - 10 * 60_000;
+  for (let hour = -80; hour <= 0; hour += 1) {
+    const timestamp = new Date(latest + hour * 60 * 60_000).toISOString();
+    const context: EvidenceContext = {
+      endpoint: `/onchain/networks/solana/tokens/${currentMint}/holders_chart`,
+      paramsWithoutKey: { days: "7" },
+      fetchedAt: timestamp,
+    };
+    await store.appendHolderHistory(currentMint, [{
+      ts: evidenced(timestamp, context, timestamp, `/turnover/${hour}/ts`),
+      holderCount: evidenced(20_000, context, 20_000, `/turnover/${hour}/holders`),
+    }]);
+  }
+
+  const firstWallets = Array.from({ length: 10 }, (_, index) => ({
+    address: `turnover-old-${index}`,
+    rank: index + 1,
+    percentage: 5,
+  }));
+  const latestWallets = [
+    ...firstWallets.slice(0, 4),
+    ...Array.from({ length: 6 }, (_, index) => ({
+      address: `turnover-new-${index}`,
+      rank: index + 5,
+      percentage: 0.5,
+    })),
+  ];
+  for (const [hour, members] of [[-24, firstWallets], [0, latestWallets]] as const) {
+    const timestamp = new Date(latest + hour * 60 * 60_000).toISOString();
+    const context: EvidenceContext = {
+      endpoint: `/onchain/networks/solana/tokens/${currentMint}/top_holders`,
+      paramsWithoutKey: { holders: "40" },
+      fetchedAt: timestamp,
+    };
+    const top10Pct = members.reduce((sum, member) => sum + member.percentage, 0);
+    await store.appendConcentration(currentMint, {
+      ts: evidenced(timestamp, context, timestamp, `/turnover/${hour}/concentration-ts`),
+      top10Pct: evidenced(top10Pct, context, top10Pct, `/turnover/${hour}/top10`),
+      top1Pct: evidenced(5, context, 5, `/turnover/${hour}/top1`),
+      excludedLabels: evidenced([], context, [], `/turnover/${hour}/excluded`),
+      members: evidenced(members, context, members, `/turnover/${hour}/members`),
+    });
+
+    const liquidityContext: EvidenceContext = {
+      endpoint: `/onchain/networks/solana/pools/${pool}`,
+      paramsWithoutKey: { include_composition: "true" },
+      fetchedAt: timestamp,
+    };
+    const reserveUsd = hour === -24 ? 500_000 : 350_000;
+    await store.appendLiquidity(currentMint, {
+      ts: evidenced(timestamp, liquidityContext, timestamp, `/turnover/${hour}/liquidity-ts`),
+      poolAddress: evidenced(pool, liquidityContext, pool, `/turnover/${hour}/pool`),
+      reserveUsd: evidenced(reserveUsd, liquidityContext, reserveUsd, `/turnover/${hour}/reserve`),
+      baseLiqUsd: evidenced(reserveUsd / 2, liquidityContext, reserveUsd / 2, `/turnover/${hour}/base`),
+      quoteLiqUsd: evidenced(reserveUsd / 2, liquidityContext, reserveUsd / 2, `/turnover/${hour}/quote`),
+    });
+  }
 }
 
 describe("static web data export", () => {
@@ -680,7 +749,9 @@ describe("static web data export", () => {
     );
     const staticAge = `${Math.floor(staticAgeMinutes / 60)}h ${staticAgeMinutes % 60}m`;
     expect(html).toContain(`id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">${staticAge}</span>`);
-    expect(html).toContain('id="status-watchlist" class="mono">1 scored · 0 warming up</span>');
+    expect(html).toContain(
+      'id="status-watchlist" class="mono">1 tracked · 0 scored · 0 warming up · 1 errored</span>',
+    );
     expect(html).toContain('id="status-last-poll" class="mono poll-health partial">partial · 1 of 2 mints errored at ');
     expect(html).toContain('id="stale-flag" class="badge safe">FRESH</span>');
     expect(html).toContain("Factors used");
@@ -877,6 +948,71 @@ describe("static web data export", () => {
     expect(html).not.toContain('class="badge safe">FRESH</span>');
   });
 
+  it("exports disjoint tracked, scored, warming, and errored watchlist counts", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-watchlist-counts-"));
+    const fixture = await createPollStatusFixture(directory, true);
+    const html = await exportPollStatusFixture(fixture, "partial");
+    const summary = JSON.parse(await readFile(join(fixture.outputDirectory, "live-summary.json"), "utf8")) as {
+      watchlistCounts: { tracked: number; scored: number; warming: number; errored: number };
+    };
+
+    expect(html).toContain(
+      'id="status-watchlist" class="mono">3 tracked · 1 scored · 1 warming up · 1 errored</span>',
+    );
+    expect(summary.watchlistCounts).toEqual({
+      tracked: 3,
+      scored: 1,
+      warming: 1,
+      errored: 1,
+    });
+    expect(
+      summary.watchlistCounts.scored + summary.watchlistCounts.warming +
+        summary.watchlistCounts.errored,
+    ).toBe(summary.watchlistCounts.tracked);
+  });
+
+  it("labels cohort-turnover concentration breaches and shows evidenced figures", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-turnover-label-"));
+    const fixture = await createPollStatusFixture(directory, false);
+    await addTurnoverEvidence(fixture);
+    const html = await exportPollStatusFixture(fixture, "success");
+    const summary = JSON.parse(await readFile(join(fixture.outputDirectory, "live-summary.json"), "utf8")) as {
+      tokens: Array<{
+        tokenAddress: string;
+        factors: {
+          concentrationDrift: {
+            reason: string | null;
+            cohortTurnover: {
+              departedCount: number | null;
+              netShareLeavingPp: number | null;
+            };
+            evidence: Array<{ metric: string; parsedValue: number | string | null }>;
+          };
+        };
+        factorSeriesStats: { concentrationDrift: { sampleCount: number } };
+      }>;
+    };
+    const token = summary.tokens.find((item) => item.tokenAddress === fixture.mints[0])!;
+    const concentration = token.factors.concentrationDrift;
+    const turnoverEvidence = concentration.evidence.filter((item) =>
+      item.metric === "departed wallet count" ||
+      item.metric === "net share leaving top 10 (percentage points)"
+    );
+    const app = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+
+    expect(concentration.reason).toBe("cohort turnover during liquidity decay");
+    expect(concentration.cohortTurnover).toEqual({
+      departedCount: 6,
+      netShareLeavingPp: 27,
+    });
+    expect(token.factorSeriesStats.concentrationDrift.sampleCount).toBe(1);
+    expect(turnoverEvidence.map((item) => item.parsedValue)).toEqual([6, 27]);
+    expect(html).toContain("3 tracked · 1 scored · 2 warming up · 0 errored");
+    expect(app).toContain('"BREACH · cohort turnover"');
+    expect(app).toContain("Departed wallets:");
+    expect(app).toContain("Net share leaving top 10:");
+  });
+
   it("keeps warming verdicts, attribution, and browser assets truthful", async () => {
     const html = await readFile(join(process.cwd(), "web", "index.html"), "utf8");
     const app = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
@@ -895,6 +1031,9 @@ describe("static web data export", () => {
     ];
 
     expect(html).toContain("A stop-loss watches price. ExitGuard watches structure.");
+    expect(html).toContain(
+      'id="status-watchlist" class="mono">0 tracked · 0 scored · 0 warming up · 0 errored</span>',
+    );
     expect(html).toContain("Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.");
     expect(sectionOrder.every((position) => position >= 0)).toBe(true);
     expect(sectionOrder).toEqual([...sectionOrder].sort((left, right) => left - right));

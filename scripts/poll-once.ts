@@ -32,6 +32,7 @@ interface PollSummaryRow {
   mint: string;
   trackingSince: string;
   verdict: string;
+  errorCount: number;
   requestsUsed: number;
   holderCoverageHours: number;
   concentrationCoverageHours: number;
@@ -234,6 +235,7 @@ async function main(): Promise<void> {
       mint: tokenAddress,
       trackingSince: trackedMint.trackingSince,
       verdict: result.report.verdict,
+      errorCount: result.errors.length,
       requestsUsed: result.requestsUsed,
       holderCoverageHours: result.report.coverage.factors.holderTrend.hours.value,
       concentrationCoverageHours: result.report.coverage.factors.concentrationDrift.hours.value,
