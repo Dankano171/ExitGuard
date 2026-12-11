@@ -1,4 +1,4 @@
-##ExitGuard
+## ExitGuard
 
 A stop-loss watches price. ExitGuard watches structure.
 
@@ -26,7 +26,7 @@ Alert channel (new EXIT verdicts): https://t.me/exitguard_alerts
 ![Dry-run executor](docs/Screenshot_20261210-085404.jpg)
 
 
-How it works
+# How it works
 
 
 Poll CoinGecko holder, top-holder and pinned-pool observations on a schedule.
@@ -42,12 +42,12 @@ Gate any live-send path separately behind risk and execution checks.
 Alert a public Telegram channel when a mint newly becomes EXIT.
 
 
-What "agent" means here
+# What "agent" means here
 
 The monitor runs without a person: a workflow polls, scores, simulates, exports, deploys and alerts on a schedule. Decisions are deterministic rules, not model output, so each verdict can be traced and reproduced from its evidence. agent:triage writes an evidence-backed report from local snapshots. Nothing in the repository lets a model change a verdict, threshold or trade gate.
 
 
-A 60-second tour for judges
+# A 60-second tour for judges
 
 
 Open the live demo. The status bar shows data age, poll health, watchlist counts and API calls.
@@ -63,7 +63,7 @@ Executor preview shows the dry-run simulation for a tracked mint. Live send is l
 Run the no-keys path below to reproduce the tests and the replay locally.
 
 
-What is built (hackathon window: since 1 Dec)
+# What is built 
 
 
 A static dashboard with exported poll health, freshness, verdict-ordered cards, a group for mints that are not yet scorable, evidence traces with units, a portfolio verdict check and an Executor preview. It makes no browser API calls and holds no keys.
@@ -85,7 +85,7 @@ A scheduled poll workflow (external dispatch every 30 minutes with an hourly Git
 A Telegram alert step in the poll workflow that posts when a mint newly becomes EXIT (see below).
 
 
-Run it in 2 minutes (no keys)
+# Run it in 2 minutes (no keys)
 
 Requires Node.js 20 or later and npm.
 
@@ -99,7 +99,7 @@ python3 -m http.server 4173 --directory web
 Open http://localhost:4173. Replay uses synthetic inputs and mocked quote and simulation objects; it does not call a browser API, create a wallet, sign or send. export-web reads local files and does not make CoinGecko requests.
 
 
-How CoinGecko API is used
+# How CoinGecko API is used
 
 COINGECKO_BASE_URL, COINGECKO_API_KEY and COINGECKO_KEY_HEADER are supplied through the environment. The browser receives only static exported data, never API credentials.
 
@@ -124,7 +124,7 @@ Scheduling. The repository workflow declares an hourly fallback at minute 17 and
 Attribution: On-chain data provided by GeckoTerminal. Powered by CoinGecko API.
 
 
-How Solana is used
+# How Solana is used
 
 
 Jupiter Swap V2 /swap/v2/order and /swap/v2/build provide the quote and unsigned transaction instructions.
@@ -138,7 +138,7 @@ CI's simulate:watchlist chooses public holder wallets from stored top-holder sna
 guard is the separately gated live-send command. It requires the execution configuration, a wallet secret for the send path, an EXIT verdict, holdings, trade, impact and slippage limits, cooldown and daily-limit checks, and an absent STOP file. No live send or mainnet confirmation is verified.
 
 
-Risk engine and safety gates
+# Risk engine and safety gates
 
 Risk decisions are deterministic; the engine does not use price alone or an LLM. Configured thresholds are holder decline of -10% over 24h or -20% over 72h, top-10 concentration increase of +5 percentage points, and pinned-pool reserve decay of -20%. Holder coverage requires 72 hours; point-history factors require comparable observations spanning at least 24 hours. At least two factors must be available; two or more breaches produce EXIT, one produces WATCH and none produces SAFE. Fewer than two available factors produce INSUFFICIENT_DATA.
 
@@ -149,12 +149,12 @@ The cohort-turnover rule is enabled in config/policy.json: during a breached pin
 The live-send gate requires EXECUTE_LIVE=true plus a positive per-trade maximum, impact and slippage limits, cooldown, daily trade limit, wallet holdings, valid wallet and RPC configuration, and no STOP file. The .env.example values are configuration examples, not evidence that a live send has been exercised.
 
 
-Telegram alerts
+# Telegram alerts
 
 The poll workflow runs scripts/telegram-alert.sh after the export and before the Pages upload. It compares the new export with the previously published export and alerts only on mints that are EXIT now and were not EXIT before, at most three per run. If the previous export cannot be fetched or either file is unreadable, it sends nothing. The step is continue-on-error, so an alert failure cannot fail a poll or a deploy. The bot token and chat ID live in GitHub Actions secrets, never in the browser or the repository. Messages are short: the mint, the data-trail link and a dry-run, not-financial-advice note.
 
 
-Observed on the live dashboard
+# Observed on the live dashboard
 
 These are dated observations of the running system, recorded from the dashboard and its evidence traces. They are not part of the automated tests.
 
@@ -165,7 +165,7 @@ These are dated observations of the running system, recorded from the dashboard 
 2026-12-09 and 2026-12-10, PgFt…pump: EXIT with holders (about -98% over 72h) and pinned-pool liquidity both past threshold. By 2026-12-11 the card showed SAFE because the rolling 72-hour window no longer contained the collapse.
 
 
-Verified (dated)
+# Verified (dated)
 
 
 2026-12-11: npm run lint and npm run typecheck passed. npm test passed (145 tests across 26 files), once normally and once with .exitguard/ moved aside to reproduce a clean CI checkout.
@@ -187,7 +187,7 @@ Verified (dated)
 2026-12-05: docs/ENDPOINTS.md records HTTP 200 results for the listed live CoinGecko REST probes. This verifies access for the configured key at that time, not the account's plan.
 
 
-Limits and why
+# Limits and why
 
 
 New mints need history. Up to 72 hours for holder factors and at least 24 hours for concentration and liquidity comparisons. Until then, unavailable factors fail closed and the verdict is INSUFFICIENT_DATA. A guess would be worse than no answer.
@@ -211,7 +211,7 @@ Telegram alerts are untested end to end. No mint has newly become EXIT since the
 CoinGecko credit costs and the account's exact plan are unverified.
 
 
-Reproducibility notes
+# Reproducibility notes
 
 
 No keys: npm test, npm run replay -- slow-rug --execute and npm run agent:triage (triage reads local snapshots). npm run export-web also makes no API requests and exports the local files available.
@@ -233,8 +233,6 @@ CLI reference, safety disclaimer and attribution
 
 Available package scripts include probe, check, watch, poll:once, replay, guard, simulate-live, simulate:watchlist, agent:triage, quote-test, verify-report, export-web, candidates and ws-check. Argument forms are shown above where relevant; inspect each command's usage output for required positional arguments.
 
-
-ExitGuard is a hackathon prototype, not financial advice. Signals can be delayed, incomplete or wrong; do not treat a simulation as a successful trade.
 
 
 On-chain data provided by GeckoTerminal. Powered by CoinGecko API. See the CoinGecko attribution guide.
