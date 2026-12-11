@@ -43,6 +43,8 @@
   const themeToggle = document.querySelector("#theme-toggle");
   const terminalSearch = document.querySelector("#terminal-search");
   const terminalSearchableWallet = document.querySelector("#wallet-status");
+  const quickstartStatus = document.querySelector("#judge-quickstart-status");
+  const quickstartCompare = document.querySelector("#judge-replay-compare");
   const evidenceSets = [];
   const engineLogSets = [];
   const verdictPriority = { EXIT: 0, WATCH: 1, SAFE: 2, INSUFFICIENT_DATA: 3 };
@@ -136,6 +138,39 @@
   function openEvidence(index) {
     evidenceTitle.textContent = "Data trail & formulas";
     evidenceContent.innerHTML = renderEvidence(evidenceSets[index] ?? []);
+    setActiveNavigation("evidence");
+    evidenceDrawer.showModal();
+  }
+
+  function openSelectedEvidence() {
+    const token = selectedToken();
+    evidenceTitle.textContent = token
+      ? `CoinGecko Trace · ${token.tokenAddress.slice(0, 5)}…${token.tokenAddress.slice(-5)}`
+      : "CoinGecko Trace · No selected mint";
+    if (!token) {
+      evidenceContent.innerHTML = '<p class="empty-state">No selected mint evidence is available in this export.</p>';
+      setActiveNavigation("evidence");
+      evidenceDrawer.showModal();
+      return;
+    }
+    const coverage = token.coverageHours ?? {};
+    const coverageHtml = `<section class="evidence-coverage"><h3>Stored comparable-history coverage</h3><dl>
+      <dt>Holder history</dt><dd>${Number.isFinite(coverage.holderTrend) ? `${esc(coverage.holderTrend)} hours` : "Unavailable"}</dd>
+      <dt>Holder distribution</dt><dd>${Number.isFinite(coverage.concentrationDrift) ? `${esc(coverage.concentrationDrift)} hours` : "Unavailable"}</dd>
+      <dt>Pool reserves</dt><dd>${Number.isFinite(coverage.liquidityDecay) ? `${esc(coverage.liquidityDecay)} hours` : "Unavailable"}</dd>
+    </dl><p>Endpoint, key-free parameters, fetch timestamp, and parsed source values are shown on each evidence record.</p></section>`;
+    const sourceSamples = [
+      ...(token.series?.holders ?? []),
+      ...(token.series?.liquidity ?? []),
+      ...(token.series?.top10Share ?? []),
+    ].map((point) => point.evidence).filter(Boolean);
+    const evidence = uniqueEvidence([
+      ...Object.values(token.factors).flatMap((factor) => factor.evidence ?? []),
+      ...sourceSamples,
+    ]);
+    evidenceTitle.textContent = `CoinGecko Trace · ${token.tokenAddress.slice(0, 5)}…${token.tokenAddress.slice(-5)}`;
+    evidenceContent.innerHTML = `${coverageHtml}${renderEvidence(evidence)}`;
+    setActiveNavigation("evidence");
     evidenceDrawer.showModal();
   }
 
@@ -165,6 +200,7 @@
     };
     evidenceTitle.textContent = "Data trail & formulas";
     evidenceContent.innerHTML = `<span class="badge synthetic">SYNTHETIC</span><pre class="payload-output">${esc(JSON.stringify(payload, null, 2))}</pre>`;
+    setActiveNavigation("evidence");
     evidenceDrawer.showModal();
   }
 
@@ -737,6 +773,69 @@
         terminalSearchableWallet.textContent = message;
       }
 
+  function setActiveNavigation(target) {
+    document.querySelectorAll(".terminal-sidebar nav [aria-current]").forEach((item) =>
+      item.removeAttribute("aria-current")
+    );
+    const active = target === "evidence"
+      ? document.querySelector(".terminal-sidebar [data-open-evidence]")
+      : document.querySelector(`.terminal-sidebar nav a[href="#${target}"]`);
+    active?.setAttribute("aria-current", "location");
+  }
+
+  function updateActiveNavigation() {
+    const targetIds = ["dashboard", "watchlist", "agent-report", "dry-run-gate"];
+    const scrollPosition = window.scrollY + Math.min(window.innerHeight * .3, 220);
+    const current = targetIds
+      .map((id) => document.getElementById(id))
+      .filter(Boolean)
+      .map((element) => ({ id: element.id, top: element.getBoundingClientRect().top + window.scrollY }))
+      .filter((item) => item.top <= scrollPosition)
+      .sort((left, right) => right.top - left.top)[0];
+    setActiveNavigation(current?.id ?? "dashboard");
+  }
+
+  function startJudgeReplay(scenarioId) {
+    const scenario = dataset?.replays?.[scenarioId];
+    if (!scenario?.timeline?.length) {
+      quickstartStatus.textContent = `Synthetic ${scenarioId} replay is unavailable in this export.`;
+      return;
+    }
+    let position = scenario.timeline.length - 1;
+    for (let index = scenario.timeline.length - 1; index >= 0; index -= 1) {
+      const desiredVerdict = scenarioId === "slow-rug" ? "EXIT" : "SAFE";
+      if (scenario.timeline[index].verdict === desiredVerdict) {
+        position = index;
+        break;
+      }
+    }
+    scenarioSelect.value = scenarioId;
+    slider.value = String(position);
+    setExecutorMode("synthetic-replay");
+    quickstartCompare.setAttribute("aria-pressed", scenarioId === "price-crash" ? "true" : "false");
+    quickstartCompare.textContent = scenarioId === "price-crash"
+      ? "Showing: price-crash · SAFE"
+      : "Compare: price-crash false alarm";
+    quickstartStatus.textContent = `Synthetic ${scenarioId} replay loaded at ${scenario.timeline[position].verdict}.`;
+    document.querySelector("#replay-title").scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveNavigation("watchlist");
+  }
+
+  function inspectJudgeExitMint() {
+    const token = sortTokens((summary?.tokens ?? []).filter((item) => item.verdict === "EXIT"))[0];
+    setExecutorMode("live-watchlist");
+    if (token) {
+      executorMintSelect.value = token.tokenAddress;
+      renderLiveExecutorPreview();
+      quickstartStatus.textContent = `Selected stored EXIT mint ${token.tokenAddress}.`;
+    } else {
+      quickstartStatus.textContent = "No EXIT mint is present in the current live snapshot; no mint was substituted.";
+    }
+    renderTerminalDashboard();
+    document.querySelector("#agent-report").scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveNavigation("agent-report");
+  }
+
   function replayFactor(name, value, threshold, evidence, status, breached) {
     const printable = typeof value === "number" ? signed(value, name.includes("concentration") ? " pp" : "%") : "N/A";
     const thresholdText = typeof threshold === "number"
@@ -1091,6 +1190,10 @@
       replayTarget.innerHTML = '<p class="empty-state">Replay data unavailable. Run <code>npm run export-web</code>.</p>';
       return;
     }
+    quickstartCompare.setAttribute("aria-pressed", scenario.id === "price-crash" ? "true" : "false");
+    quickstartCompare.textContent = scenario.id === "price-crash"
+      ? "Showing: price-crash · SAFE"
+      : "Compare: price-crash false alarm";
     slider.max = String(scenario.timeline.length - 1);
     slider.value = String(Math.min(Number(slider.value), scenario.timeline.length - 1));
     const index = Number(slider.value);
@@ -1099,6 +1202,13 @@
     const verdictBadge = event.verdict === "EXIT"
       ? `<button type="button" class="verdict exit exit-evidence replay-exit-evidence-pulse" data-exit-position="${index}" aria-label="Open SYNTHETIC EXIT evidence">EXIT · EVIDENCE</button>`
       : `<span class="verdict ${verdictClass(event.verdict)}">${esc(event.verdict.replaceAll("_", " "))}</span>`;
+    const replayConclusion = event.verdict === "EXIT"
+      ? "Multiple independent structural indicators crossed their configured thresholds."
+      : event.verdict === "WATCH"
+        ? "One structural indicator crossed its configured threshold; monitoring continues."
+        : event.verdict === "SAFE"
+          ? "No structural indicator crossed its configured threshold across comparable history."
+          : "Insufficient comparable history to evaluate at least two structural indicators.";
     scrubberPosition.textContent = `${index + 1} / ${scenario.timeline.length} · ${event.timestamp}`;
     renderAreaChart(scenario, index);
     if (event.verdict === "EXIT" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -1111,6 +1221,7 @@
       <p>${esc(scenario.description)}</p>
       <p class="replay-date mono">Timeline point: ${esc(event.timestamp)} · ${index + 1} of ${scenario.timeline.length}</p>
       ${scenario.id === "price-crash" && !exitEvent ? '<p class="no-exit-callout">NO EXIT — price crash alone does not trigger a structural exit.</p>' : ""}
+      <div class="judge-replay-brief"><strong>Deterministic replay conclusion · ${esc(event.verdict)}</strong><p>${esc(replayConclusion)}</p><p><strong>SYNTHETIC MOCK ONLY:</strong> Transaction simulation available. No transaction signed or sent.</p><p class="judge-synthetic-note">This replay uses synthetic gate data; it does not perform an RPC transaction simulation or sign/send a transaction.</p></div>
       ${factorBars(event.factors)}
       ${engineLog(event.timestamp, event.factors, event.verdict, {}, true)}`;
     timelineTarget.innerHTML = scenario.timeline.map((point, position) => {
@@ -1176,17 +1287,14 @@
       if (log) {
         evidenceTitle.textContent = log.label;
         evidenceContent.innerHTML = `<pre class="payload-output">${esc(log.lines.join("\n"))}</pre>`;
+        setActiveNavigation("evidence");
         evidenceDrawer.showModal();
       }
       return;
     }
     const evidenceButton = event.target.closest("[data-open-evidence]");
     if (evidenceButton) {
-      const token = selectedToken();
-      const evidence = token
-        ? Object.values(token.factors).flatMap((factor) => factor.evidence ?? [])
-        : [];
-      openEvidence(evidenceSets.push(uniqueEvidence(evidence)) - 1);
+      openSelectedEvidence();
       return;
     }
     const watchRow = event.target.closest("[data-watch-mint]");
@@ -1241,6 +1349,35 @@
   evidenceDrawer.addEventListener("click", (event) => {
     if (event.target === evidenceDrawer) evidenceDrawer.close();
   });
+  evidenceDrawer.addEventListener("close", updateActiveNavigation);
+  evidenceDrawer.addEventListener("cancel", () => {
+    window.setTimeout(updateActiveNavigation, 0);
+  });
+  document.querySelectorAll(".terminal-sidebar nav a").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      const target = document.querySelector(link.getAttribute("href"));
+      if (!target) return;
+      setActiveNavigation(target.id);
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+  document.querySelector("#judge-inspect-exit").addEventListener("click", inspectJudgeExitMint);
+  document.querySelector("#judge-run-replay").addEventListener("click", () => startJudgeReplay("slow-rug"));
+  quickstartCompare.addEventListener("click", () =>
+    startJudgeReplay(scenarioSelect.value === "price-crash" ? "slow-rug" : "price-crash")
+  );
+  document.querySelector("#judge-open-evidence").addEventListener("click", openSelectedEvidence);
+  let navigationFrame = 0;
+  const scheduleNavigationUpdate = () => {
+    if (navigationFrame) return;
+    navigationFrame = window.requestAnimationFrame(() => {
+      navigationFrame = 0;
+      if (!evidenceDrawer.open) updateActiveNavigation();
+    });
+  };
+  window.addEventListener("scroll", scheduleNavigationUpdate, { passive: true });
+  window.addEventListener("resize", scheduleNavigationUpdate);
   scenarioSelect.addEventListener("change", () => {
     if (playbackTimer) {
       window.clearTimeout(playbackTimer);
@@ -1325,6 +1462,7 @@
   setExecutorMode("live-watchlist");
   renderTerminalDashboard();
   renderReplay();
+  updateActiveNavigation();
   refreshAge();
   setInterval(refreshAge, 60_000);
 })();

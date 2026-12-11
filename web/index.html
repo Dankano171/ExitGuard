@@ -55,6 +55,15 @@
       </section>
       <section class="dashboard-intro">
         <h1>A stop-loss watches price. ExitGuard watches structure.</h1>
+        <div class="judge-quickstart" aria-label="Judge quick start">
+          <button type="button" id="judge-inspect-exit">1. Inspect Real EXIT Mint</button>
+          <div class="judge-replay-action">
+            <button type="button" id="judge-run-replay">2. Reproduce Synthetic Slow-Rug</button>
+            <button type="button" id="judge-replay-compare" class="judge-compare" aria-pressed="false">Compare: price-crash false alarm</button>
+          </div>
+          <button type="button" id="judge-open-evidence">3. Verify Raw CoinGecko Trace</button>
+        </div>
+        <p id="judge-quickstart-status" class="judge-quickstart-status" aria-live="polite"></p>
         <p>Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.</p>
         <p class="architecture">CoinGecko observations flow into append-only snapshots, deterministic scoring, evidence traces and a static export; transaction previews are unsigned simulations behind separate execution gates.</p>
         <ol class="process-strip" aria-label="ExitGuard process">
@@ -202,7 +211,7 @@
     <dialog id="evidence-drawer" class="evidence-drawer" aria-labelledby="evidence-title">
       <div class="drawer-header">
         <div><h2 id="evidence-title">Data trail &amp; formulas</h2></div>
-        <button id="evidence-close" class="icon-button" type="button" aria-label="Close evidence drawer">Close</button>
+        <button id="evidence-close" class="icon-button" type="button" aria-label="Close evidence drawer">×</button>
       </div>
       <div id="evidence-content" class="drawer-content"></div>
     </dialog>
