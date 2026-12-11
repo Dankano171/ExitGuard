@@ -12,26 +12,47 @@
     <script defer src="app.js"></script>
   </head>
   <body>
-    <header class="site-header" id="top">
+    <aside class="terminal-sidebar" aria-label="Primary navigation">
       <a class="brand" href="#top" aria-label="ExitGuard home"><span class="brand-mark">E</span><span>EXITGUARD</span></a>
+      <nav>
+        <a href="#dashboard">Dashboard</a>
+        <a href="#watchlist">Watchlist</a>
+        <a href="#agent-report">Agent Report</a>
+        <a href="#dry-run-gate">Dry-Run Gate</a>
+        <button type="button" class="nav-evidence" data-open-evidence>Evidence Modal</button>
+      </nav>
+      <div class="policy-card"><span class="policy-dot"></span><strong>Deterministic Engine</strong><span>Policy Active</span></div>
+    </aside>
+    <header class="site-header" id="top">
       <div class="header-actions">
+        <label class="quick-search"><span class="sr-only">Filter token by address</span><input id="terminal-search" type="search" autocomplete="off" placeholder="Search mint or symbol"></label>
+        <button type="button" class="mode-switch active" data-preview-mode="live-watchlist" aria-pressed="true">Live Snapshot</button>
+        <button type="button" class="mode-switch" data-preview-mode="synthetic-replay" aria-pressed="false">Synthetic Replay</button>
+        <button id="wallet-connect" type="button" class="wallet-connect">Connect Solana Wallet</button>
         <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false">Light</button>
       </div>
     </header>
 
     <section class="status-bar" aria-label="Export status">
       <!-- EXPORT_STATUS_START -->
-      <div class="status-item">
+<div class="status-item">
         <span class="status-label">DATA AGE</span>
         <span><span id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">Unavailable</span> <span id="stale-flag" class="badge">UNKNOWN</span></span>
       </div>
-      <div class="status-item"><span class="status-label">WATCHLIST</span><span id="status-watchlist" class="mono">0 tracked · 0 scored · 0 warming up · 0 errored</span></div>
+      <div class="status-item"><span class="status-label">WATCHLIST</span><span id="status-watchlist" class="mono">4 tracked · 0 scored · 4 warming up · 0 errored</span></div>
       <div class="status-item"><span class="status-label">API CALLS</span><span id="status-requests" class="mono">Unavailable</span></div>
       <div class="status-item"><span class="status-label">LAST POLL</span><span id="status-last-poll" class="mono poll-health unknown">unknown</span></div>
-      <!-- EXPORT_STATUS_END -->
+<!-- EXPORT_STATUS_END -->
     </section>
 
     <main>
+      <section id="dashboard" class="kpi-grid" aria-label="Watchlist overview">
+        <article class="kpi-card"><span>Tracked Mints</span><strong id="kpi-tracked">0</strong><small>From exported watchlist</small></article>
+        <article class="kpi-card"><span>Scored vs. Warming Up</span><strong id="kpi-scored">0 / 0</strong><small>Comparable factors vs. insufficient data</small></article>
+        <article class="kpi-card"><span>Active Alerts</span><strong id="kpi-alerts">0 EXIT · 0 WATCH</strong><small>Deterministic verdicts</small></article>
+        <article class="kpi-card"><span>Poll Cadence &amp; Health</span><strong id="kpi-poll">Unavailable</strong><small id="kpi-poll-detail">Latest exported poll</small></article>
+        <article class="kpi-card"><span>Execution Mode</span><strong>RPC Simulated</strong><small class="locked-copy">Live Locked</small></article>
+      </section>
       <section class="dashboard-intro">
         <h1>A stop-loss watches price. ExitGuard watches structure.</h1>
         <p>Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.</p>
@@ -39,6 +60,14 @@
         <ol class="process-strip" aria-label="ExitGuard process">
           <li>Poll</li><li>Score</li><li>Trace</li><li>Simulate</li><li>Gate</li>
         </ol>
+      </section>
+
+      <section class="section" aria-label="Selected mint inspection">
+        <div class="inspection-grid">
+          <article class="terminal-panel"><p class="eyebrow">PORTFOLIO DISTRIBUTION</p><h2>Watchlist structure</h2><div id="distribution-chart"></div></article>
+          <article class="terminal-panel"><p class="eyebrow">STRUCTURAL RISK GAUGE</p><h2 id="gauge-title">Selected mint</h2><div id="risk-gauge"></div></article>
+          <article class="terminal-panel"><p class="eyebrow">TOKEN &amp; EVIDENCE OVERVIEW</p><h2>Selected mint</h2><div id="token-overview"></div></article>
+        </div>
       </section>
 
       <section aria-labelledby="live-title" class="section">
@@ -53,11 +82,47 @@
       <div class="snapshot-table-wrap">
         <table class="snapshot-table">
           <thead><tr><th scope="col">Mint</th><th scope="col">Verdict</th><th scope="col">Factors used</th><th scope="col">Unavailable</th><th scope="col">Last export</th><th scope="col">Data age</th></tr></thead>
-          <tbody><tr><td colspan="6">No watched mints.</td></tr></tbody>
+          <tbody><tr>
+        <th scope="row" class="snapshot-address">DoGE&hellip;fm7R</th>
+        <td><span>INSUFFICIENT_DATA</span><small class="warming-label">Warming up</small><br><span class="warming-copy">Collecting 24h-72h of history; fail-closed, never guessed</span></td>
+        <td>None</td>
+        <td>Holders, Concentration, Liquidity</td>
+        <td><time datetime="2026-12-11T21:45:44.823Z">2026-12-11T21:45:44.823Z</time></td>
+        <td>Unavailable</td>
+      </tr><tr>
+        <th scope="row" class="snapshot-address">Bn9o&hellip;68T8</th>
+        <td><span>INSUFFICIENT_DATA</span><small class="warming-label">Warming up</small><br><span class="warming-copy">Collecting 24h-72h of history; fail-closed, never guessed</span></td>
+        <td>None</td>
+        <td>Holders, Concentration, Liquidity</td>
+        <td><time datetime="2026-12-11T21:45:44.823Z">2026-12-11T21:45:44.823Z</time></td>
+        <td>Unavailable</td>
+      </tr><tr>
+        <th scope="row" class="snapshot-address">PgFt&hellip;pump</th>
+        <td><span>INSUFFICIENT_DATA</span><small class="warming-label">Warming up</small><br><span class="warming-copy">Collecting 24h-72h of history; fail-closed, never guessed</span></td>
+        <td>None</td>
+        <td>Holders, Concentration, Liquidity</td>
+        <td><time datetime="2026-12-11T21:45:44.823Z">2026-12-11T21:45:44.823Z</time></td>
+        <td>Unavailable</td>
+      </tr><tr>
+        <th scope="row" class="snapshot-address">Dfh5&hellip;pump</th>
+        <td><span>INSUFFICIENT_DATA</span><small class="warming-label">Warming up</small><br><span class="warming-copy">Collecting 24h-72h of history; fail-closed, never guessed</span></td>
+        <td>None</td>
+        <td>Holders, Concentration, Liquidity</td>
+        <td><time datetime="2026-12-11T21:45:44.823Z">2026-12-11T21:45:44.823Z</time></td>
+        <td>Unavailable</td>
+      </tr></tbody>
         </table>
       </div>
     </div>
 <!-- LATEST_SNAPSHOT_END -->
+        </div>
+      </section>
+
+      <section class="section" aria-label="Grounded mint analysis">
+        <div class="analysis-grid">
+          <article id="agent-report" class="terminal-panel"><p class="eyebrow">GROUNDED AGENT TRIAGE REPORT</p><h2>Evidence-backed assessment</h2><div id="triage-report"></div></article>
+          <article id="dry-run-gate" class="terminal-panel"><p class="eyebrow">DETERMINISTIC GATE</p><h2>Liquidity &amp; execution checklist</h2><div id="gate-checklist"></div></article>
+          <article id="watchlist" class="terminal-panel"><p class="eyebrow">TRACKED WATCHLIST</p><h2>Structure &amp; wallet reaction</h2><div id="compact-watchlist"></div><div id="wallet-status" class="wallet-status">Wallet not connected. Read-only connection only.</div><div id="wallet-brief"></div></article>
         </div>
       </section>
 
@@ -117,11 +182,11 @@
         <h3>Selected portfolio verdicts</h3>
         <dl id="portfolio-rollup" class="portfolio-rollup" aria-live="polite">
           <!-- PORTFOLIO_COUNTS_START -->
-          <div><dt>SAFE</dt><dd id="portfolio-safe">0</dd></div>
+<div><dt>SAFE</dt><dd id="portfolio-safe">0</dd></div>
           <div><dt>WATCH</dt><dd id="portfolio-watch">0</dd></div>
           <div><dt>EXIT</dt><dd id="portfolio-exit">0</dd></div>
-          <div><dt>INSUFFICIENT_DATA</dt><dd id="portfolio-insufficient">0</dd></div>
-          <!-- PORTFOLIO_COUNTS_END -->
+          <div><dt>INSUFFICIENT_DATA</dt><dd id="portfolio-insufficient">4</dd></div>
+<!-- PORTFOLIO_COUNTS_END -->
         </dl>
       </section>
 

@@ -41,8 +41,12 @@
   const previewModeButtons = document.querySelectorAll("[data-preview-mode]");
   const playButton = document.querySelector("#play-button");
   const themeToggle = document.querySelector("#theme-toggle");
+  const terminalSearch = document.querySelector("#terminal-search");
+  const terminalSearchableWallet = document.querySelector("#wallet-status");
   const evidenceSets = [];
+  const engineLogSets = [];
   const verdictPriority = { EXIT: 0, WATCH: 1, SAFE: 2, INSUFFICIENT_DATA: 3 };
+  let connectedAddress = null;
   let portfolioInitialized = false;
   let playbackTimer;
   let executorMode = "live-watchlist";
@@ -351,7 +355,11 @@
 
   function engineLog(timestamp, factors, verdict, stats, synthetic = false) {
     const label = synthetic ? "SYNTHETIC ENGINE LOG" : "ENGINE LOG";
-    return `<details class="engine-log"><summary>${label}</summary><pre>${esc(engineLogLines(timestamp, factors, verdict, stats, synthetic).join("\n"))}</pre></details>`;
+    const index = engineLogSets.push({
+      label,
+      lines: engineLogLines(timestamp, factors, verdict, stats, synthetic),
+    }) - 1;
+    return `<button class="evidence-button" type="button" data-engine-log="${index}">${label} · Expand Evidence Details</button>`;
   }
 
   function verdictFactorsLine(token) {
@@ -521,6 +529,213 @@
     portfolioCounts.EXIT.textContent = String(counts.EXIT);
     portfolioCounts.INSUFFICIENT_DATA.textContent = String(counts.INSUFFICIENT_DATA);
   }
+
+  function selectedToken() {
+        const tokens = summary?.tokens ?? [];
+        return tokens.find((token) => token.tokenAddress === executorMintSelect.value) ??
+          tokens.find((token) => token.verdict === "EXIT") ??
+          tokens.find((token) => token.verdict === "WATCH") ??
+          tokens[0] ?? null;
+      }
+
+  function factorStatusLine(label, factor, breachedText) {
+        if (factor.status === "AVAILABLE" && factor.breached) {
+          return `<li><strong>${esc(label)}:</strong> ${breachedText}</li>`;
+        }
+        const status = factor.status === "UNAVAILABLE" ? "unavailable" : "not breached";
+        const delta = label === "Holder count"
+          ? `${signed(factor.change24hPct)} (24h), ${signed(factor.change72hPct)} (72h)`
+          : label === "Top-holder concentration"
+            ? signed(factor.changeTop10PctPoints, " pp")
+            : signed(factor.changeReservePct);
+        return `<li><strong>${esc(label)}:</strong> ${esc(status)} · ${esc(delta)}</li>`;
+      }
+
+  function terminalSparkline(points, label, cssClass) {
+        const data = (points ?? []).slice(-18);
+        if (!data.length) return `<span class="sparkline-empty">${esc(label)} unavailable</span>`;
+        const width = 180;
+        const height = 38;
+        const values = data.map((point) => point.value);
+        const min = Math.min(...values);
+        const spread = Math.max(...values) - min || Math.max(Math.abs(min) * .04, 1);
+        const path = values.map((value, index) => {
+          const x = data.length < 2 ? width / 2 : 2 + index * (width - 4) / (data.length - 1);
+          const y = height - 3 - (value - min) * (height - 6) / spread;
+          return `${index ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(" ");
+        return `<svg class="terminal-sparkline ${cssClass}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} trend"><path d="${path}"></path></svg>`;
+      }
+
+  function renderDistribution(tokens) {
+        const counts = portfolio.rollupPortfolio(tokens, tokens.map((token) => token.tokenAddress));
+        const colors = {
+          SAFE: "var(--safe)", WATCH: "var(--watch)", EXIT: "var(--danger)",
+          INSUFFICIENT_DATA: "var(--muted)",
+        };
+        const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
+        const radius = 42;
+        const circumference = 2 * Math.PI * radius;
+        let offset = 0;
+        const arcs = Object.entries(counts).map(([verdict, count]) => {
+          const length = total ? circumference * count / total : 0;
+          const arc = `<circle cx="54" cy="54" r="${radius}" fill="none" stroke="${colors[verdict]}" stroke-width="12" stroke-dasharray="${length.toFixed(2)} ${(circumference - length).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"></circle>`;
+          offset += length;
+          return arc;
+        }).join("");
+        document.querySelector("#distribution-chart").innerHTML = `<div class="distribution-wrap"><svg viewBox="0 0 108 108" role="img" aria-label="Distribution of ${total} tracked mints by stored verdict"><g transform="rotate(-90 54 54)">${arcs}</g><text x="54" y="52">${total}</text><text x="54" y="66">MINTS</text></svg><ul>${Object.entries(counts).map(([name, count]) => `<li><i style="--legend:${colors[name]}"></i><span>${name === "INSUFFICIENT_DATA" ? "Warming up" : name}</span><strong>${count}</strong></li>`).join("")}</ul></div>`;
+      }
+
+  function renderRiskGauge(token) {
+        const target = document.querySelector("#risk-gauge");
+        const title = document.querySelector("#gauge-title");
+        if (!token) {
+          title.textContent = "No selected mint";
+          target.innerHTML = '<p class="empty-state">No stored mint snapshot is available.</p>';
+          return;
+        }
+        title.textContent = `${token.tokenAddress.slice(0, 5)}…${token.tokenAddress.slice(-5)}`;
+        const breached = [token.factors.holderTrend, token.factors.concentrationDrift, token.factors.liquidityDecay]
+          .filter((factor) => factor.status === "AVAILABLE" && factor.breached).length;
+        const state = token.verdict === "INSUFFICIENT_DATA" ? "WARMING UP" : token.verdict;
+        const colors = { EXIT: "var(--danger)", WATCH: "var(--watch)", SAFE: "var(--safe)", "WARMING UP": "var(--muted)" };
+        const angle = -180 + breached * 60;
+        const radians = angle * Math.PI / 180;
+        const x = 90 + 63 * Math.cos(radians);
+        const y = 82 + 63 * Math.sin(radians);
+        target.innerHTML = `<svg class="risk-gauge" viewBox="0 0 180 110" role="img" aria-label="${esc(state)} verdict, ${breached} of 3 stored factor breaches"><path class="gauge-track" d="M27 82a63 63 0 0 1 126 0"></path><path class="gauge-value" d="M27 82a63 63 0 0 1 126 0" pathLength="100" stroke="${colors[state]}" stroke-dasharray="${(breached / 3 * 100).toFixed(2)} 100"></path><line x1="90" y1="82" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="gauge-needle"></line><circle cx="90" cy="82" r="5" class="gauge-hub"></circle><text x="90" y="48" class="gauge-state">${esc(state)}</text><text x="90" y="103" class="gauge-count">${breached}/3 FACTORS BREACHED</text></svg>`;
+      }
+
+  function renderSelectedOverview(token) {
+        const target = document.querySelector("#token-overview");
+        if (!token) {
+          target.innerHTML = '<p class="empty-state">No selected mint evidence is available.</p>';
+          return;
+        }
+        const poolReference = token.factors.liquidityDecay.evidence
+          ?.find((item) => item.metric === "pinned pool address");
+        const elapsedHours = Number.isFinite(Date.parse(token.trackingSince)) && Number.isFinite(Date.parse(token.evaluatedAt))
+          ? Math.max(0, (Date.parse(token.evaluatedAt) - Date.parse(token.trackingSince)) / 3_600_000)
+          : null;
+        const coverage = token.coverageHours ?? {};
+        const coverageValue = Math.max(coverage.holderTrend ?? 0, coverage.concentrationDrift ?? 0, coverage.liquidityDecay ?? 0);
+        target.innerHTML = `<dl class="overview-list">
+          <dt>Token Symbol / Mint</dt><dd>Symbol not present in snapshot <span class="mono">${esc(token.tokenAddress)}</span></dd>
+          <dt>Pinned Pool</dt><dd class="mono">${esc(poolReference?.parsedValue ?? "Unavailable")}</dd>
+          <dt>Coverage Window</dt><dd>${coverageValue ? `${coverageValue.toFixed(1)}h maximum comparable history` : "Unavailable"}</dd>
+          <dt>Time Tracked</dt><dd>${elapsedHours === null ? "Unavailable" : `${elapsedHours.toFixed(1)}h from stored tracking start`}</dd>
+          <dt>Verdict</dt><dd><span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span></dd>
+        </dl>`;
+      }
+
+  function factorEvidenceLine(title, factor, coverageHours, measurement) {
+        const found = factor.evidence?.find((item) => item.metric?.includes(measurement));
+        const coverage = Number.isFinite(coverageHours) ? `${coverageHours.toFixed(1)}h coverage` : "coverage unavailable";
+        return `<tr><th>${esc(title)}</th><td>${found ? `${esc(found.metric)}: ${esc(evidenceValue(found))} · ${esc(coverage)}` : `Stored evidence unavailable · ${esc(coverage)}`}</td><td>CoinGecko</td></tr>`;
+      }
+
+  function renderTriage(token, preview) {
+        const target = document.querySelector("#triage-report");
+        if (!token) {
+          target.innerHTML = '<p class="empty-state">No stored factor evaluation is available.</p>';
+          return;
+        }
+        const holder = token.factors.holderTrend;
+        const concentration = token.factors.concentrationDrift;
+        const liquidity = token.factors.liquidityDecay;
+        const breached = [holder, concentration, liquidity].filter((factor) => factor.status === "AVAILABLE" && factor.breached).length;
+        const conclusion = token.verdict === "EXIT"
+          ? "Multiple independent structural indicators crossed their configured thresholds."
+          : token.verdict === "WATCH"
+            ? "One structural indicator crossed its configured threshold; monitoring continues."
+            : token.verdict === "SAFE"
+              ? "No structural indicator crossed its configured threshold across comparable history."
+              : "Insufficient comparable history to evaluate at least two structural indicators.";
+        const simulation = preview?.simulation;
+        const execution = simulation?.simulationVerdict === "PASS" && simulation.liveSendStatus !== "ENABLED"
+          ? "Transaction simulation available. No transaction signed or sent."
+          : simulation?.reason ?? (simulation
+            ? `${simulation.simulationVerdict} · live-send ${simulation.liveSendStatus}`
+            : "No stored simulation preview is available.");
+        target.innerHTML = `<h3>Structural Factor Summary</h3><ul class="factor-summary">
+          ${factorStatusLine("Holder count", holder, "significant deterioration.")}
+          ${factorStatusLine("Top-holder concentration", concentration, "increased.")}
+          ${factorStatusLine("Pool liquidity", liquidity, "declining.")}
+        </ul><h3>Evidence Table</h3><div class="table-scroll"><table class="evidence-table"><thead><tr><th>Observation</th><th>Stored evidence</th><th>Source</th></tr></thead><tbody>
+          ${factorEvidenceLine("Holder history", holder, token.coverageHours?.holderTrend, "holder change")}
+          ${factorEvidenceLine("Holder distribution", concentration, token.coverageHours?.concentrationDrift, "top-10 concentration change")}
+          ${factorEvidenceLine("Pool reserves", liquidity, token.coverageHours?.liquidityDecay, "pool reserve change")}
+        </tbody></table></div><p class="triage-conclusion"><strong>Deterministic conclusion · ${breached}/3 factors breached</strong><br>${esc(conclusion)}</p><p class="execution-note"><strong>Execution status:</strong> ${esc(execution)}</p><button class="evidence-button" type="button" data-open-evidence>Expand Evidence Details</button>`;
+      }
+
+  function renderGateChecklist(token, preview) {
+        const target = document.querySelector("#gate-checklist");
+        if (!token) {
+          target.innerHTML = '<p class="empty-state">No stored gate state is available.</p>';
+          return;
+        }
+        const factors = token.factors;
+        const gates = preview?.simulation?.gateResults ?? preview?.gateResults ?? [];
+        const findGate = (terms) => gates.find((gate) => terms.some((term) => gate.name.toLowerCase().includes(term)));
+        const mapped = [
+          ["Holders Status", factors.holderTrend.status === "AVAILABLE" && !factors.holderTrend.breached, factors.holderTrend.status === "UNAVAILABLE" ? factors.holderTrend.unavailableReason ?? "Unavailable in stored snapshots" : factors.holderTrend.breached ? "Stored holder factor breached" : "Stored holder factor clear"],
+          ["Concentration Status", factors.concentrationDrift.status === "AVAILABLE" && !factors.concentrationDrift.breached, factors.concentrationDrift.status === "UNAVAILABLE" ? factors.concentrationDrift.unavailableReason ?? "Unavailable in stored snapshots" : factors.concentrationDrift.breached ? "Stored concentration factor breached" : "Stored concentration factor clear"],
+          ["Liquidity Status", factors.liquidityDecay.status === "AVAILABLE" && !factors.liquidityDecay.breached, factors.liquidityDecay.status === "UNAVAILABLE" ? factors.liquidityDecay.unavailableReason ?? "Unavailable in stored snapshots" : factors.liquidityDecay.breached ? "Stored liquidity factor breached" : "Stored liquidity factor clear"],
+          ["Jupiter V2 Quote & 1,232B Packet Check", Boolean(findGate(["jupiter", "quote", "packet"])?.passed), findGate(["jupiter", "quote", "packet"])?.name ?? "No matching stored quote/packet gate result"],
+          ["Solana RPC Simulation", preview?.simulation?.simulationVerdict === "PASS", preview?.simulation?.simulationVerdict ?? "No stored simulation"],
+          ["Live-Send Gate", preview?.simulation?.liveSendStatus === "LOCKED" || preview?.simulation?.liveSendStatus === "BLOCKED", preview?.simulation?.liveSendStatus ?? "No stored live-send gate state"],
+        ];
+        target.innerHTML = `<ul class="checklist">${mapped.map(([label, passed, detail]) => `<li class="${passed ? "pass" : "blocked"}"><span aria-hidden="true">${passed ? "✓" : "✗"}</span><div><strong>${esc(label)}</strong><small>${esc(detail)}</small></div><b>${passed ? "PASS" : "BLOCKED"}</b></li>`).join("")}</ul><p class="execution-note">A blocked checklist item does not modify the deterministic verdict or authorize a live send.</p>`;
+      }
+
+  function renderCompactWatchlist(tokens, selected) {
+        const rows = tokens.map((token) => {
+          const holder = token.factors.holderTrend;
+          const liquidity = token.factors.liquidityDecay;
+          const selectedClass = token.tokenAddress === selected?.tokenAddress ? " selected" : "";
+          return `<tr class="watchlist-row${selectedClass}" data-watch-mint="${esc(token.tokenAddress)}"><td>${esc(token.tokenAddress.slice(0, 6))}…${esc(token.tokenAddress.slice(-4))}</td><td class="mono">${esc(token.tokenAddress)}</td><td>${esc(holder.status === "AVAILABLE" ? signed(holder.change24hPct) : "N/A")}</td><td>${esc(liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct) : "N/A")}</td><td><span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span><div class="trend-pair">${terminalSparkline(token.series.holders, "Holder history", "holder-trend")}${terminalSparkline(token.series.liquidity, "Pool reserve history", "pool-trend")}</div></td></tr>`;
+        }).join("");
+        document.querySelector("#compact-watchlist").innerHTML = tokens.length
+          ? `<div class="table-scroll"><table class="watch-table"><thead><tr><th>Token / Mint</th><th>24h Holders</th><th>Pool Liquidity</th><th>Verdict · Trends</th></tr></thead><tbody>${rows}</tbody></table></div>`
+          : '<p class="empty-state">No tracked mints in the exported snapshot.</p>';
+      }
+
+  function renderTerminalDashboard() {
+        const tokens = summary?.tokens ?? [];
+        const previews = summary?.executorPreviews ?? [];
+        const token = selectedToken();
+        const preview = previews.find((item) => item.tokenAddress === token?.tokenAddress);
+        const counts = portfolio.rollupPortfolio(tokens, tokens.map((item) => item.tokenAddress));
+        const scored = tokens.length - counts.INSUFFICIENT_DATA;
+        document.querySelector("#kpi-tracked").textContent = String(tokens.length);
+        document.querySelector("#kpi-scored").textContent = `${scored} / ${counts.INSUFFICIENT_DATA}`;
+        document.querySelector("#kpi-alerts").textContent = `${counts.EXIT} EXIT · ${counts.WATCH} WATCH`;
+        document.querySelector("#kpi-poll").textContent = summary?.lastPoll?.status ?? "Unavailable";
+        document.querySelector("#kpi-poll-detail").textContent = summary?.lastPoll?.at
+          ? `Last poll ${summary.lastPoll.at}` : "No stored poll timestamp";
+        renderDistribution(tokens);
+        renderRiskGauge(token);
+        renderSelectedOverview(token);
+        renderTriage(token, preview);
+        renderGateChecklist(token, preview);
+        renderCompactWatchlist(tokens, token);
+        const factors = token ? [
+          ["Holder count", token.factors.holderTrend],
+          ["Top-holder concentration", token.factors.concentrationDrift],
+          ["Pool liquidity", token.factors.liquidityDecay],
+        ] : [];
+        const crossed = factors.filter(([, factor]) => factor.status === "AVAILABLE" && factor.breached);
+        document.querySelector("#wallet-brief").innerHTML = token
+          ? `<div class="wallet-brief"><strong>AI Exit Decision Brief <span class="brief-label">deterministic · evidence-bound</span></strong><p>${esc(token.verdict)} · ${crossed.length} stored structural factor${crossed.length === 1 ? "" : "s"} breached.</p><ul>${factors.map(([name, factor]) => `<li>${esc(name)}: ${factor.status === "UNAVAILABLE" ? "unavailable in comparable history" : factor.breached ? "threshold breached" : "threshold not breached"}</li>`).join("")}</ul><p class="execution-note">Wallet signing is unavailable: this static export contains no unsigned transaction payload. No keys are stored in this page.</p></div>`
+          : "";
+        if (connectedAddress) {
+          setWalletStatus(`Connected · ${connectedAddress.slice(0, 4)}…${connectedAddress.slice(-4)}. SPL balance unavailable: this static export has no configured RPC endpoint.`);
+        }
+      }
+
+  function setWalletStatus(message) {
+        terminalSearchableWallet.textContent = message;
+      }
 
   function replayFactor(name, value, threshold, evidence, status, breached) {
     const printable = typeof value === "number" ? signed(value, name.includes("concentration") ? " pp" : "%") : "N/A";
@@ -954,6 +1169,34 @@
     const button = event.target.closest("[data-evidence-index]");
     if (button) openEvidence(Number(button.dataset.evidenceIndex));
   });
+  document.addEventListener("click", (event) => {
+    const logButton = event.target.closest("[data-engine-log]");
+    if (logButton) {
+      const log = engineLogSets[Number(logButton.dataset.engineLog)];
+      if (log) {
+        evidenceTitle.textContent = log.label;
+        evidenceContent.innerHTML = `<pre class="payload-output">${esc(log.lines.join("\n"))}</pre>`;
+        evidenceDrawer.showModal();
+      }
+      return;
+    }
+    const evidenceButton = event.target.closest("[data-open-evidence]");
+    if (evidenceButton) {
+      const token = selectedToken();
+      const evidence = token
+        ? Object.values(token.factors).flatMap((factor) => factor.evidence ?? [])
+        : [];
+      openEvidence(evidenceSets.push(uniqueEvidence(evidence)) - 1);
+      return;
+    }
+    const watchRow = event.target.closest("[data-watch-mint]");
+    if (watchRow) {
+      executorMintSelect.value = watchRow.dataset.watchMint;
+      setExecutorMode("live-watchlist");
+      renderLiveExecutorPreview();
+      renderTerminalDashboard();
+    }
+  });
   replayTarget.addEventListener("click", (event) => {
     const exitBadge = event.target.closest("[data-exit-position]");
     if (exitBadge) {
@@ -1010,7 +1253,38 @@
   previewModeButtons.forEach((button) => {
     button.addEventListener("click", () => setExecutorMode(button.dataset.previewMode));
   });
-  executorMintSelect.addEventListener("change", renderLiveExecutorPreview);
+  executorMintSelect.addEventListener("change", () => {
+    renderLiveExecutorPreview();
+    renderTerminalDashboard();
+  });
+  terminalSearch.addEventListener("input", () => {
+    const query = terminalSearch.value.trim().toLocaleLowerCase();
+    liveTarget.querySelectorAll(".token-card").forEach((card) => {
+      const address = card.querySelector(".mint")?.textContent?.toLocaleLowerCase() ?? "";
+      card.hidden = Boolean(query) && !address.includes(query);
+    });
+  });
+  document.querySelector("#wallet-connect").addEventListener("click", async (event) => {
+    const provider = window.phantom?.solana ?? window.solflare ?? window.solana;
+    if (!provider?.connect) {
+      setWalletStatus("No compatible Solana wallet detected (Phantom, Solflare, or window.solana).");
+      return;
+    }
+    try {
+      const result = await provider.connect();
+      const address = result?.publicKey?.toString?.() ?? provider.publicKey?.toString?.();
+      if (!address) {
+        setWalletStatus("Wallet connected, but the provider returned no public address.");
+        return;
+      }
+      connectedAddress = address;
+      setWalletStatus(`Connected · ${address.slice(0, 4)}…${address.slice(-4)}. SPL balance unavailable: this static export has no configured RPC endpoint.`);
+      event.currentTarget.textContent = `${address.slice(0, 4)}…${address.slice(-4)}`;
+      renderTerminalDashboard();
+    } catch (error) {
+      setWalletStatus(`Wallet connection failed: ${error instanceof Error ? error.message : "provider error"}`);
+    }
+  });
   trackedMintSearch.addEventListener("input", renderPortfolio);
   trackedMintResults.addEventListener("change", (event) => {
     const checkbox = event.target.closest("[data-portfolio-mint]");
@@ -1049,6 +1323,7 @@
   renderPortfolio();
   initializeExecutorPreview();
   setExecutorMode("live-watchlist");
+  renderTerminalDashboard();
   renderReplay();
   refreshAge();
   setInterval(refreshAge, 60_000);
