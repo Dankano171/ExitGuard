@@ -480,7 +480,7 @@
     const warmingTokens = tokens.filter((token) => token.verdict === "INSUFFICIENT_DATA");
     liveTarget.innerHTML = `${scoredTokens.map(renderTokenCard).join("")}${
       warmingTokens.length
-        ? `<details class="warming-drawer"><summary>Warming up (${warmingTokens.length} mints collecting history)</summary><div class="warming-cards">${warmingTokens.map(renderTokenCard).join("")}</div></details>`
+        ? `<details class="warming-drawer"><summary>Not yet scorable (${warmingTokens.length}): ${esc([...new Set(warmingTokens.flatMap((token) => token.notScorableBlockers ?? []))].join(", ") || "blocker details unavailable")}</summary><div class="warming-cards">${warmingTokens.map(renderTokenCard).join("")}</div></details>`
         : ""
     }`;
   }

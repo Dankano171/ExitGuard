@@ -53,7 +53,11 @@ function formatEvidenceReference(
   };
 }
 
-function windowSeriesStats(points: SeriesPoint[], metric: string): SeriesStats {
+function windowSeriesStats(
+  points: SeriesPoint[],
+  sampleMetric: string,
+  gapMetric: string,
+): SeriesStats {
   let largestGapMilliseconds = 0;
   let gapEvidence: SeriesPoint | null = null;
   for (let index = 1; index < points.length; index += 1) {
@@ -65,7 +69,7 @@ function windowSeriesStats(points: SeriesPoint[], metric: string): SeriesStats {
   }
   const countEvidence = points.slice(0, 1).map((point) => formatEvidenceReference(
     point,
-    metric,
+    sampleMetric,
     "Count of samples in the 72-hour factor window.",
     points.length,
   ));
@@ -79,8 +83,8 @@ function windowSeriesStats(points: SeriesPoint[], metric: string): SeriesStats {
       ...(gapEvidence
         ? [formatEvidenceReference(
           gapEvidence,
-          metric,
-          "Largest timestamp gap between consecutive samples in the 72-hour factor window.",
+          gapMetric,
+          "Largest timestamp gap between consecutive samples in the 72-hour factor window, measured in minutes.",
           Number((largestGapMilliseconds / 60_000).toFixed(3)),
         )]
         : []),
@@ -241,7 +245,11 @@ function holderSeries(
     }));
   return {
     points: downsample(windowPoints),
-    stats: windowSeriesStats(windowPoints, "Holder sample count and largest sample gap"),
+    stats: windowSeriesStats(
+      windowPoints,
+      "Holder sample count",
+      "Holder largest sample gap (minutes)",
+    ),
   };
 }
 
@@ -255,7 +263,14 @@ function liquiditySeries(
     .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
   const pinnedPool = ordered.at(-1)?.poolAddress.value;
   if (!pinnedPool) {
-    return { points: [], stats: windowSeriesStats([], "Pinned-pool sample count and largest sample gap") };
+    return {
+      points: [],
+      stats: windowSeriesStats(
+        [],
+        "Pinned-pool sample count",
+        "Pinned-pool largest sample gap (minutes)",
+      ),
+    };
   }
   const latestTime = Date.parse(ordered.at(-1)?.ts.value ?? "");
   const windowStart = latestTime - 72 * 60 * 60 * 1000;
@@ -276,7 +291,11 @@ function liquiditySeries(
     }));
   return {
     points: downsample(windowPoints),
-    stats: windowSeriesStats(windowPoints, "Pinned-pool sample count and largest sample gap"),
+    stats: windowSeriesStats(
+      windowPoints,
+      "Pinned-pool sample count",
+      "Pinned-pool largest sample gap (minutes)",
+    ),
   };
 }
 
@@ -290,7 +309,14 @@ function comparableTop10Series(
     .sort((left, right) => Date.parse(left.ts.value) - Date.parse(right.ts.value));
   const cohortSnapshot = ordered.find((snapshot) => (snapshot.members?.value.length ?? 0) >= 10);
   if (!cohortSnapshot?.members) {
-    return { points: [], stats: windowSeriesStats([], "Comparable top-10 sample count and largest sample gap") };
+    return {
+      points: [],
+      stats: windowSeriesStats(
+        [],
+        "Comparable top-10 sample count",
+        "Comparable top-10 largest sample gap (minutes)",
+      ),
+    };
   }
   const cohort = cohortSnapshot.members.value.slice(0, 10).map((member) => member.address);
   const latestTime = Date.parse(ordered.at(-1)?.ts.value ?? "");
@@ -318,7 +344,11 @@ function comparableTop10Series(
   });
   return {
     points: downsample(windowPoints),
-    stats: windowSeriesStats(windowPoints, "Comparable top-10 sample count and largest sample gap"),
+    stats: windowSeriesStats(
+      windowPoints,
+      "Comparable top-10 sample count",
+      "Comparable top-10 largest sample gap (minutes)",
+    ),
   };
 }
 
@@ -441,6 +471,33 @@ function projectReport(
       },
     },
   });
+}
+
+function notScorableBlockers(
+  projected: ReturnType<typeof projectReport>,
+  stats: {
+    holderTrend: SeriesStats;
+    concentrationDrift: SeriesStats;
+    liquidityDecay: SeriesStats;
+  },
+): string[] {
+  if (projected.verdict !== "INSUFFICIENT_DATA") return [];
+  const blockers: string[] = [];
+  const factors = projected.coverage.factors;
+  if (factors.liquidityDecay.status === "UNAVAILABLE") {
+    blockers.push(stats.liquidityDecay.sampleCount === 0 ? "pool data missing" : "pool history building");
+  }
+  if (factors.holderTrend.status === "UNAVAILABLE") {
+    blockers.push(stats.holderTrend.sampleCount === 0 ? "holder history missing" : "holder history building");
+  }
+  if (factors.concentrationDrift.status === "UNAVAILABLE") {
+    blockers.push(
+      stats.concentrationDrift.sampleCount === 0
+        ? "comparable top-10 samples missing"
+        : "top-10 history building",
+    );
+  }
+  return blockers;
 }
 
 export interface WebExportOptions {
@@ -674,6 +731,7 @@ function parseExecutorSimulation(value: unknown): ExecutorSimulationRecord {
       last4: takerAddress.last4.slice(-4),
     };
   }
+
   if (record.reason !== undefined) {
     result.reason = record.reason === null ? null : sanitizeSimulationText(record.reason);
   }
@@ -1267,6 +1325,11 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
         concentrationDrift: concentrationSeriesResult.stats,
         liquidityDecay: liquiditySeriesResult.stats,
       },
+      notScorableBlockers: notScorableBlockers(projected, {
+        holderTrend: holderSeriesResult.stats,
+        concentrationDrift: concentrationSeriesResult.stats,
+        liquidityDecay: liquiditySeriesResult.stats,
+      }),
       series: {
         holders: holderSeriesResult.points,
         liquidity: liquiditySeriesResult.points,

@@ -168,6 +168,52 @@ async function createPollStatusFixture(
   return fixture;
 }
 
+async function addShortHistoryBlockerFixture(fixture: PollStatusFixture): Promise<void> {
+  const currentMint = fixture.mints[0];
+  const latest = Date.now() - 10 * 60_000;
+  const trackingSince = new Date(latest - 100 * 60 * 60_000).toISOString();
+  await writeFile(fixture.watchlistPath, `${currentMint}\n`, "utf8");
+  await writeFile(fixture.trackedUniversePath, JSON.stringify({
+    updatedAt: new Date(latest).toISOString(),
+    trackedMints: [{ mintAddress: currentMint, source: "watchlist", trackingSince }],
+  }), "utf8");
+
+  const store = new SnapshotStore(fixture.snapshotRoot);
+  for (const hour of [-25, 0]) {
+    const timestamp = new Date(latest + hour * 60 * 60_000).toISOString();
+    const context: EvidenceContext = {
+      endpoint: `/onchain/networks/solana/tokens/${currentMint}/top_holders`,
+      paramsWithoutKey: { holders: "40" },
+      fetchedAt: timestamp,
+    };
+    const members = Array.from({ length: 10 }, (_, index) => ({
+      address: `blocker-holder-${index}`,
+      rank: index + 1,
+      percentage: 5,
+    }));
+    await store.appendConcentration(currentMint, {
+      ts: evidenced(timestamp, context, timestamp, `/blocker/${hour}/ts`),
+      top10Pct: evidenced(50, context, 50, `/blocker/${hour}/top10`),
+      top1Pct: evidenced(5, context, 5, `/blocker/${hour}/top1`),
+      excludedLabels: evidenced([], context, [], `/blocker/${hour}/excluded`),
+      members: evidenced(members, context, members, `/blocker/${hour}/members`),
+    });
+  }
+
+  for (let hour = -12; hour <= 0; hour += 1) {
+    const timestamp = new Date(latest + hour * 60 * 60_000).toISOString();
+    const context: EvidenceContext = {
+      endpoint: `/onchain/networks/solana/tokens/${currentMint}/holders_chart`,
+      paramsWithoutKey: { days: "7" },
+      fetchedAt: timestamp,
+    };
+    await store.appendHolderHistory(currentMint, [{
+      ts: evidenced(timestamp, context, timestamp, `/blocker/${hour}/holder-ts`),
+      holderCount: evidenced(20_000, context, 20_000, `/blocker/${hour}/holders`),
+    }]);
+  }
+}
+
 async function exportPollStatusFixture(
   fixture: PollStatusFixture,
   status: "success" | "partial" | "failure",
@@ -687,7 +733,11 @@ describe("static web data export", () => {
           };
         };
         factorSeriesStats: {
-          holderTrend: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
+          holderTrend: {
+            sampleCount: number;
+            largestGapMinutes: number;
+            evidence: Array<{ metric: string; parsedValue: number; derivation: string }>;
+          };
           concentrationDrift: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
           liquidityDecay: { sampleCount: number; largestGapMinutes: number; evidence: unknown[] };
         };
@@ -757,6 +807,11 @@ describe("static web data export", () => {
     expect(token.series.top10Share.length).toBeLessThanOrEqual(48);
     expect(token.factorSeriesStats.holderTrend.sampleCount).toBeGreaterThan(0);
     expect(token.factorSeriesStats.holderTrend.largestGapMinutes).toBeGreaterThan(0);
+    const largestHolderGap = token.factorSeriesStats.holderTrend.evidence.find((item) =>
+      item.metric === "Holder largest sample gap (minutes)"
+    );
+    expect(largestHolderGap?.parsedValue).toBe(token.factorSeriesStats.holderTrend.largestGapMinutes);
+    expect(largestHolderGap?.derivation).toContain("measured in minutes");
     expect(token.factorSeriesStats.concentrationDrift.sampleCount).toBeGreaterThan(0);
     expect(token.factorSeriesStats.liquidityDecay.sampleCount).toBeGreaterThan(0);
     const turnoverMetrics = [
@@ -936,6 +991,54 @@ describe("static web data export", () => {
     expect(html).toContain("INSUFFICIENT_DATA");
     expect(html).toContain("Warming up");
     expect(html).toContain("Collecting 24h-72h of history; fail-closed, never guessed");
+  });
+
+  it("exports the actual blockers used by the not-yet-scorable drawer", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-warming-blockers-"));
+    const fixture = await createPollStatusFixture(directory, false);
+    await addShortHistoryBlockerFixture(fixture);
+    const html = await exportPollStatusFixture(fixture, "success");
+    const summary = JSON.parse(await readFile(join(fixture.outputDirectory, "live-summary.json"), "utf8")) as {
+      tokens: Array<{
+        verdict: string;
+        coverage: {
+          factors: {
+            holderTrend: { status: string };
+            concentrationDrift: { status: string };
+            liquidityDecay: { status: string };
+          };
+        };
+        factorSeriesStats: {
+          holderTrend: { sampleCount: number };
+          concentrationDrift: { sampleCount: number };
+          liquidityDecay: { sampleCount: number };
+        };
+        notScorableBlockers: string[];
+      }>;
+    };
+    const app = await readFile(join(process.cwd(), "web", "app.js"), "utf8");
+    const token = summary.tokens[0]!;
+
+    expect(summary.tokens).toHaveLength(1);
+    expect(token.verdict).toBe("INSUFFICIENT_DATA");
+    expect(token.coverage.factors).toMatchObject({
+      holderTrend: { status: "UNAVAILABLE" },
+      concentrationDrift: { status: "AVAILABLE" },
+      liquidityDecay: { status: "UNAVAILABLE" },
+    });
+    expect(token.factorSeriesStats).toMatchObject({
+      holderTrend: { sampleCount: 13 },
+      concentrationDrift: { sampleCount: 2 },
+      liquidityDecay: { sampleCount: 0 },
+    });
+    expect(token.notScorableBlockers).toEqual([
+      "pool data missing",
+      "holder history building",
+    ]);
+    expect(app).toContain(
+      'Not yet scorable (${warmingTokens.length}): ${esc([...new Set(warmingTokens.flatMap((token) => token.notScorableBlockers ?? []))].join(", ") || "blocker details unavailable")}',
+    );
+    expect(html).toContain("INSUFFICIENT_DATA");
   });
 
   it("writes a stale export badge when the latest observation is over 90 minutes old", async () => {

@@ -26,7 +26,7 @@ YouTube: https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht
 
 ## What is built (hackathon window: since 1 Dec)
 
-- A static dashboard with exported poll health, freshness, verdict-priority cards, warming-up grouping, evidence traces, and portfolio counts.
+- A static dashboard with exported poll health, freshness, verdict-priority cards, blocker-specific not-yet-scorable grouping, evidence traces with sample-gap units, and portfolio counts.
 - Deterministic SAFE, WATCH, EXIT, and INSUFFICIENT_DATA verdicts from holder decline, top-10 concentration drift, and pinned-pool reserve decay.
 - A cohort-turnover rule that can mark concentration breached during a pinned-pool liquidity breach when its configured turnover thresholds are met.
 - A CoinGecko poller with per-mint snapshots, pinned-pool discovery, cached candidate screening, a bounded request counter, and per-mint poll-error counts.
@@ -86,6 +86,7 @@ The live-send gate requires `EXECUTE_LIVE=true` plus a positive per-trade maximu
 
 - **2026-12-10** — `npm run lint` and `npm run typecheck` passed. `npm test` passed (143 tests across 26 files); `tests/web-export.test.ts` passed separately (17 tests) in both the working checkout and a fresh clone after `npm ci`.
 - **2026-12-10** — `npm run lint` and `npm run typecheck` passed with local state present and with `.exitguard/` moved aside. `npm test` passed three times (142 tests across 26 files each): once with local state present and twice with `.exitguard/` moved aside; `docs/simulations/` was absent for both clean-state runs.
+- **2026-12-11** — Focused web-export tests, `npm run typecheck`, `npm run lint`, and full `npm test` results are recorded after final validation below.
 - **2026-12-10** — Poll workflow run `48485519420` logged six errored mints out of eleven, 63/133 requests used, and monthly usage of 3,409/20,000. Three pool-list responses failed validation because `reserve_in_usd` was null; three reached ten full pages without confirming a final page. The log did not show a request-cap stop or HTTP 429.
 - **2026-12-10** — GitHub Actions run history recorded `workflow_dispatch` poll starts at :07 and :37; `.github/workflows/poll.yml` declares the hourly :17 fallback.
 - **2026-12-05** — `docs/ENDPOINTS.md` records HTTP 200 results for the listed live CoinGecko REST probes; this verifies access for the configured key at that time, not the account's plan.
@@ -94,6 +95,7 @@ The live-send gate requires `EXECUTE_LIVE=true` plus a positive per-trade maximu
 ## Limits and why
 
 - New mints need comparable history: up to 72 hours for holder factors and at least 24 hours for concentration/liquidity point comparisons. Until then, unavailable factors fail closed.
+- The rolling 72-hour holder window means a completed collapse can age out of the evidence and stop appearing as EXIT. A CI outage on **2026-12-10** left gaps in the collected history.
 - The dashboard is static and makes no browser API calls; keys remain on the server/CLI side.
 - Public-holder simulations use top-holder wallets, not actual position wallets; a mint may have no valid simulatable holder in its saved snapshot.
 - Live sends and mainnet confirmations have not been demonstrated. WebSocket OnchainOHLCV has only partial verification and is unused by the risk engine.
