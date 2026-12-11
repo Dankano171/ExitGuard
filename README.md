@@ -1,4 +1,4 @@
-ExitGuard
+##ExitGuard
 
 A stop-loss watches price. ExitGuard watches structure.
 
