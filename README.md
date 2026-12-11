@@ -32,7 +32,7 @@ ExitGuard is a post-entry slow-rug monitor for Solana token positions. A schedul
     </td>
     <td align="center" width="50%">
       <strong>Scenario Replay</strong><br>
-      <img src="docs/1796888952028.jpg" width="100%" alt="Scenario Replay">
+      <img src="docs/1797030614328.jpg" width="100%" alt="Scenario Replay">
     </td>
   </tr>
 </table>
