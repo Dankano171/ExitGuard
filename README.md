@@ -18,7 +18,7 @@ ExitGuard is a post-entry slow-rug monitor for Solana token positions. A schedul
   <tr>
     <td align="center" width="50%">
       <strong>Live Dashboard</strong><br>
-      <img src="docs/1796888588911.jpg" width="100%" alt="ExitGuard Live Dashboard">
+      <img src="docs/1797030094911.jpg" width="100%" alt="ExitGuard Live Dashboard">
     </td>
     <td align="center" width="50%">
       <strong>Dry-Run Executor</strong><br>
