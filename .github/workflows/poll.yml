@@ -126,6 +126,15 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
 
+      - name: Telegram alert on new EXIT
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: bash scripts/telegram-alert.sh
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
