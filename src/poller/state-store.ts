@@ -28,7 +28,7 @@ export class CreditCapReached extends Error {
 }
 
 export class PollerStateStore {
-  constructor(private readonly filePath = resolve(process.cwd(), ".exitguard", "poller-state.json")) {}
+  constructor(readonly filePath = resolve(process.cwd(), ".exitguard", "poller-state.json")) {}
 
   async read(): Promise<PollerState> {
     try {

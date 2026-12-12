@@ -8,8 +8,10 @@ import {
 import type { HolderSnapshot } from "../data/types.js";
 import { evaluateRisk, type RiskReport } from "../risk/engine.js";
 import type { RiskPolicy } from "../risk/policy.js";
+import { IncidentLedger } from "../incident-ledger.js";
 import { SnapshotStore, validateSolanaAddress } from "../store/snapshot-store.js";
 import { PollerStateStore } from "./state-store.js";
+import { dirname, resolve } from "node:path";
 
 const NETWORK = "solana";
 const HOLDER_LIMIT = "40";
@@ -220,6 +222,15 @@ export async function runPollOnce(options: PollOnceOptions): Promise<PollOnceRes
       Date.parse(snapshot.ts.value) <= now
     ),
   }, policy, new Date(now).toISOString());
+  const incidentLedger = new IncidentLedger(resolve(dirname(stateStore.filePath), "incidents.json"));
+  await incidentLedger.recordEvaluation({
+    tokenMint: tokenAddress,
+    report,
+    policy,
+    holderSnapshots: holders,
+    concentrationSnapshots: concentrations,
+    liquiditySnapshots: liquidities,
+  });
   return {
     tokenAddress,
     report,

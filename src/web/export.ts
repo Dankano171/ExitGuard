@@ -10,6 +10,7 @@ import {
   type TrackedMint,
 } from "../candidates/universe.js";
 import { SnapshotStore, validateSolanaAddress } from "../store/snapshot-store.js";
+import { IncidentLedger, type IncidentRecord } from "../incident-ledger.js";
 
 interface EvidenceReference {
   endpoint: string;
@@ -512,8 +513,10 @@ export interface WebExportOptions {
   pollResultsPath?: string;
   simulationPath?: string;
   simulationsDirectoryPath?: string;
+  incidentLedgerPath?: string;
   policy: RiskPolicy;
   evaluatedAt?: string;
+  exportedAt?: string;
 }
 
 async function readTrackedMints(path: string): Promise<TrackedMint[] | null> {
@@ -749,7 +752,7 @@ async function readCachedExecutorSimulations(
 ): Promise<ExecutorSimulationRecord[]> {
   let names: string[];
   try {
-    names = await readdir(directory);
+    names = (await readdir(directory)).sort((left, right) => left.localeCompare(right));
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
       return [];
@@ -1196,6 +1199,16 @@ async function readLastPoll(
   return { status: "unknown", at: null };
 }
 
+function orderIncidentsForExport(incidents: IncidentRecord[]): IncidentRecord[] {
+  return [...incidents].sort((left, right) => {
+    const leftActive = left.status === "RECOVERED" ? 0 : 1;
+    const rightActive = right.status === "RECOVERED" ? 0 : 1;
+    return rightActive - leftActive ||
+      Date.parse(right.detectedAt) - Date.parse(left.detectedAt) ||
+      left.incidentId.localeCompare(right.incidentId);
+  });
+}
+
 export async function exportWebData(options: WebExportOptions): Promise<void> {
   const watchlist = (await readFile(options.watchlistPath, "utf8"))
     .split(/\r?\n/)
@@ -1220,8 +1233,12 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   }
   const trackedMints = [...trackedByMint.values()];
   const snapshotStore = new SnapshotStore(options.snapshotRoot);
-  const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
-  const exportedAt = new Date().toISOString();
+  const incidents = await new IncidentLedger(
+    options.incidentLedgerPath ?? resolve(process.cwd(), ".exitguard", "incidents.json"),
+  ).read();
+  const orderedIncidents = orderIncidentsForExport(incidents);
+  const exportedAt = options.exportedAt ?? new Date().toISOString();
+  const evaluatedAt = options.evaluatedAt ?? exportedAt;
   const simulations = await readExecutorSimulation(
     options.simulationPath ?? resolve(process.cwd(), "docs", "live-simulation.json"),
   );
@@ -1355,6 +1372,15 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       : watchlistCounts(liveTokens, lastPoll),
     ...(cumulativeRequests === null ? {} : { cumulativeRequests }),
     executorPreviews,
+    incidentLedger: {
+      activeConfirmedCount: orderedIncidents.filter((incident) =>
+        incident.status === "CONFIRMED"
+      ).length,
+      recoveredCount: orderedIncidents.filter((incident) =>
+        incident.status === "RECOVERED"
+      ).length,
+      incidents: orderedIncidents,
+    },
     tokens: liveTokens,
     ...(hasAnySnapshot ? {} : { message: "No poll snapshot cache is available yet." }),
   };

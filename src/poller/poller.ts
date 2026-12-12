@@ -7,12 +7,14 @@ import {
 import type { HolderSnapshot } from "../data/types.js";
 import { evaluateRisk, type RiskReport } from "../risk/engine.js";
 import type { RiskPolicy } from "../risk/policy.js";
+import { IncidentLedger } from "../incident-ledger.js";
 import { SnapshotStore, validateSolanaAddress } from "../store/snapshot-store.js";
 import {
   CreditCapReached,
   PollerStateStore,
   type TokenPollState,
 } from "./state-store.js";
+import { dirname, resolve } from "node:path";
 
 export const HOLDER_POLL_INTERVAL_MS = 30 * 60 * 1000;
 export const LIQUIDITY_POLL_INTERVAL_MS = 5 * 60 * 1000;
@@ -160,6 +162,15 @@ export async function runPollCycle(options: CycleOptions): Promise<PollerResult>
     concentrationSnapshots: concentrations,
     liquiditySnapshots: liquidities,
   }, policy, new Date(now).toISOString());
+  const incidentLedger = new IncidentLedger(resolve(dirname(stateStore.filePath), "incidents.json"));
+  await incidentLedger.recordEvaluation({
+    tokenMint: tokenAddress,
+    report,
+    policy,
+    holderSnapshots: storedHolders,
+    concentrationSnapshots: concentrations,
+    liquiditySnapshots: liquidities,
+  });
   const finalState = await stateStore.read();
   return {
     tokenAddress,
