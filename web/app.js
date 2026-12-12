@@ -47,6 +47,7 @@
   const quickstartCompare = document.querySelector("#judge-replay-compare");
   const evidenceSets = [];
   const engineLogSets = [];
+  let terminalSparklineId = 0;
   const verdictPriority = { EXIT: 0, WATCH: 1, SAFE: 2, INSUFFICIENT_DATA: 3 };
   let connectedAddress = null;
   let portfolioInitialized = false;
@@ -246,7 +247,7 @@
       : "";
     const last = points.at(-1);
     return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} history sparkline">
-      <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".30"></stop><stop offset="100%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".02"></stop></linearGradient></defs>
+      <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".30"></stop><stop offset="100%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity="0"></stop></linearGradient></defs>
       <line class="grid-line" x1="0" x2="${width}" y1="${height - padding}" y2="${height - padding}"></line>
       <path class="sparkline-fill" d="${fillPath}" fill="url(#${gradientId})"></path>${thresholdZone}${thresholdLine}${segments}${singlePoint}
       ${last ? `<circle class="sparkline-last-point${breached ? " breached" : ""}" cx="${x(points.length - 1).toFixed(1)}" cy="${y(last.value).toFixed(1)}" r="3.5"></circle>` : ""}
@@ -395,7 +396,7 @@
       label,
       lines: engineLogLines(timestamp, factors, verdict, stats, synthetic),
     }) - 1;
-    return `<button class="evidence-button" type="button" data-engine-log="${index}">${label} · Expand Evidence Details</button>`;
+    return `<button class="engine-log-link" type="button" data-engine-log="${index}" aria-label="${label}">View Engine Log ↗</button>`;
   }
 
   function verdictFactorsLine(token) {
@@ -592,6 +593,7 @@
         if (!data.length) return `<span class="sparkline-empty">${esc(label)} unavailable</span>`;
         const width = 180;
         const height = 38;
+        const gradientId = `terminal-spark-${terminalSparklineId++}`;
         const values = data.map((point) => point.value);
         const min = Math.min(...values);
         const spread = Math.max(...values) - min || Math.max(Math.abs(min) * .04, 1);
@@ -600,7 +602,9 @@
           const y = height - 3 - (value - min) * (height - 6) / spread;
           return `${index ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
         }).join(" ");
-        return `<svg class="terminal-sparkline ${cssClass}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} trend"><path d="${path}"></path></svg>`;
+        const baseline = height - 1;
+        const areaPath = `${path} L${(data.length < 2 ? width / 2 : width - 2).toFixed(1)},${baseline} L${(data.length < 2 ? width / 2 : 2).toFixed(1)},${baseline} Z`;
+        return `<svg class="terminal-sparkline ${cssClass}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} trend"><defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity=".28"></stop><stop offset="100%" stop-color="currentColor" stop-opacity="0"></stop></linearGradient></defs><path class="terminal-sparkline-area" d="${areaPath}" style="fill:url(#${gradientId})"></path><path d="${path}"></path></svg>`;
       }
 
   function renderDistribution(tokens) {
@@ -619,7 +623,7 @@
           offset += length;
           return arc;
         }).join("");
-        document.querySelector("#distribution-chart").innerHTML = `<div class="distribution-wrap"><svg viewBox="0 0 108 108" role="img" aria-label="Distribution of ${total} tracked mints by stored verdict"><g transform="rotate(-90 54 54)">${arcs}</g><text x="54" y="52">${total}</text><text x="54" y="66">MINTS</text></svg><ul>${Object.entries(counts).map(([name, count]) => `<li><i style="--legend:${colors[name]}"></i><span>${name === "INSUFFICIENT_DATA" ? "Warming up" : name}</span><strong>${count}</strong></li>`).join("")}</ul></div>`;
+        document.querySelector("#distribution-chart").innerHTML = `<div class="distribution-wrap"><svg viewBox="0 0 108 108" role="img" aria-label="Distribution of ${total} tracked mints by stored verdict"><g transform="rotate(-90 54 54)">${arcs}</g><text class="distribution-count" x="54" y="51">${total}</text><text class="distribution-label" x="54" y="64">Mints Tracked</text></svg><ul>${Object.entries(counts).map(([name, count]) => `<li><i style="--legend:${colors[name]}"></i><span>${name === "INSUFFICIENT_DATA" ? "Warming up" : name}</span><strong>${count}</strong></li>`).join("")}</ul></div>`;
       }
 
   function renderRiskGauge(token) {
@@ -638,8 +642,8 @@
         const angle = -180 + breached * 60;
         const radians = angle * Math.PI / 180;
         const x = 90 + 63 * Math.cos(radians);
-        const y = 82 + 63 * Math.sin(radians);
-        target.innerHTML = `<svg class="risk-gauge" viewBox="0 0 180 110" role="img" aria-label="${esc(state)} verdict, ${breached} of 3 stored factor breaches"><path class="gauge-track" d="M27 82a63 63 0 0 1 126 0"></path><path class="gauge-value" d="M27 82a63 63 0 0 1 126 0" pathLength="100" stroke="${colors[state]}" stroke-dasharray="${(breached / 3 * 100).toFixed(2)} 100"></path><line x1="90" y1="82" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="gauge-needle"></line><circle cx="90" cy="82" r="5" class="gauge-hub"></circle><text x="90" y="48" class="gauge-state">${esc(state)}</text><text x="90" y="103" class="gauge-count">${breached}/3 FACTORS BREACHED</text></svg>`;
+        const y = 76 + 63 * Math.sin(radians);
+        target.innerHTML = `<svg class="risk-gauge" viewBox="0 0 180 100" role="img" aria-label="${esc(state)} verdict, ${breached} of 3 stored factor breaches"><path class="gauge-track" d="M27 76a63 63 0 0 1 126 0"></path><path class="gauge-value" d="M27 76a63 63 0 0 1 126 0" pathLength="100" stroke="${colors[state]}" stroke-dasharray="${(breached / 3 * 100).toFixed(2)} 100"></path><line x1="90" y1="76" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="gauge-needle"></line><circle cx="90" cy="76" r="5" class="gauge-hub"></circle><text x="90" y="43" class="gauge-state">${esc(state)}</text></svg><span class="gauge-count">${breached}/3 FACTORS BREACHED</span>`;
       }
 
   function renderSelectedOverview(token) {
@@ -849,11 +853,11 @@
   }
 
   function factorBars(factors) {
-    return [
+    return `<div class="replay-factor-grid">${[
       replayFactor("Holders · 72h", factors.holderTrend.change72hPct, factors.holderTrend.thresholds.change72hPct, factors.holderTrend.evidence, factors.holderTrend.status, factors.holderTrend.breached),
       replayFactor("Concentration", factors.concentrationDrift.changeTop10PctPoints, factors.concentrationDrift.thresholdPctPoints, factors.concentrationDrift.evidence, factors.concentrationDrift.status, factors.concentrationDrift.breached),
       replayFactor("Liquidity", factors.liquidityDecay.changeReservePct, factors.liquidityDecay.thresholdPct, factors.liquidityDecay.evidence, factors.liquidityDecay.status, factors.liquidityDecay.breached),
-    ].join("");
+    ].join("")}</div>`;
   }
 
   function replaySeries(scenario) {
@@ -955,12 +959,17 @@
       const thresholdZone = series.thresholdDirection === "above"
         ? `<rect class="replay-threshold-zone" x="${left}" y="${plotTop.toFixed(1)}" width="${width - left - right}" height="${Math.max(0, thresholdYValue - plotTop).toFixed(1)}"></rect>`
         : `<rect class="replay-threshold-zone" x="${left}" y="${thresholdYValue.toFixed(1)}" width="${width - left - right}" height="${Math.max(0, plotBottom - thresholdYValue).toFixed(1)}"></rect>`;
+      const gradientId = `replay-area-${series.color}`;
+      const gradientColor = series.color === "holder"
+        ? "#43D6D0"
+        : series.color === "concentration" ? "#FFA500" : "#8DE5B0";
       return `<g class="replay-lane ${series.color}">
+        <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${gradientColor}" stop-opacity=".28"></stop><stop offset="100%" stop-color="${gradientColor}" stop-opacity="0"></stop></linearGradient></defs>
         <text class="replay-svg-label" x="12" y="${laneTop + labelY}">${esc(series.label)}</text>
         <text class="replay-svg-muted" x="12" y="${laneTop + thresholdY}">threshold ${Number(series.threshold).toFixed(1)}${esc(series.unit)}</text>
         <line class="replay-zero-line" x1="${left}" x2="${width - right}" y1="${plotBottom.toFixed(1)}" y2="${plotBottom.toFixed(1)}"></line>
         ${thresholdZone}
-        <path class="replay-area" d="${areaPath}"></path>
+        <path class="replay-area" d="${areaPath}" style="fill:url(#${gradientId})"></path>
         <line class="replay-threshold-line" x1="${left}" x2="${width - right}" y1="${thresholdYValue.toFixed(1)}" y2="${thresholdYValue.toFixed(1)}"></line>
         <path class="replay-series-line" d="${linePath}"></path>
         ${selectedDot}
@@ -1097,6 +1106,7 @@
     gateTraceSummary.textContent = "Dry-run gate trace (LIVE SNAPSHOT) – tap to expand";
 
     if (!previews.length) {
+      executorModePill.textContent = "LIVE PREVIEW UNAVAILABLE · LIVE LOCKED";
       executorPreviewCopy.textContent = "Live previews unavailable until the next poll export.";
       gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
       dryRunLog.textContent = "No gate trace available for this mint; run simulate-live";
@@ -1106,6 +1116,7 @@
     executorPreviewCopy.textContent =
       "Dry-run: builds an unsigned Jupiter Swap V2 exit and runs Solana RPC simulateTransaction against a public holder wallet. This watchlist simulation does not add the compact SHA-256 evidence Memo. Live sends stay locked.";
     if (!preview) {
+      executorModePill.textContent = "LIVE PREVIEW UNAVAILABLE · LIVE LOCKED";
       gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
       dryRunLog.textContent = "LIVE SNAPSHOT · Live previews unavailable until the next poll export.";
       return;
@@ -1114,6 +1125,14 @@
     const address = preview.tokenAddress;
     const evaluation = preview.snapshotEvaluation;
     const simulation = preview.simulation;
+    executorModePill.textContent = !simulation
+      ? "LIVE PREVIEW UNAVAILABLE · LIVE LOCKED"
+      : simulation.verdict === "FAIL"
+        ? "EXECUTION BLOCKED"
+        : "RPC SIMULATED · LIVE LOCKED";
+    executorModePill.className = simulation?.verdict === "FAIL"
+      ? "badge exit"
+      : simulation?.verdict === "PASS" ? "badge safe" : "badge live-snapshot";
     const displayAddress = `${address.slice(0, 4)}…${address.slice(-4)}`;
     const traceLines = liveGateTraceLines(preview);
     const content = simulation
