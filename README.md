@@ -119,7 +119,7 @@ Candidate refresh is cached for 24 hours and has a code-level maximum of 33 requ
 
 ### Request Limits
 
-The poll workflow sets a 133-request per-run cap and a 20,000-request monthly cap.
+The poll workflow sets a 133-request per-run cap and a 100,000-request monthly cap.
 
 The default local `COINGECKO_MAX_REQUESTS` is 100 and `.env.example` keeps the local per-run cap at 100.
 

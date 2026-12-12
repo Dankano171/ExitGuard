@@ -20,7 +20,7 @@ describe("poll workflow execution separation", () => {
     expect(workflow).toContain('cron: "17 * * * *"');
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).toContain('COINGECKO_RUN_REQUEST_CAP: "133"');
-    expect(workflow).toContain('COINGECKO_CREDIT_CAP: "20000"');
+    expect(workflow).toContain('COINGECKO_CREDIT_CAP: "100000"');
     expect(workflow).toContain("npm run simulate:watchlist");
     expect(workflow).toContain("continue-on-error: true");
     expect(workflow).toContain("JUPITER_API_KEY: ${{ secrets.JUPITER_API_KEY }}");

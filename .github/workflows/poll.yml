@@ -55,7 +55,7 @@ jobs:
           COINGECKO_BASE_URL: ${{ secrets.COINGECKO_BASE_URL }}
           COINGECKO_KEY_HEADER: ${{ secrets.COINGECKO_KEY_HEADER }}
           COINGECKO_RUN_REQUEST_CAP: "133"
-          COINGECKO_CREDIT_CAP: "20000"
+          COINGECKO_CREDIT_CAP: "100000"
 
       - name: Record poll health
         if: always()
