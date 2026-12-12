@@ -59,6 +59,8 @@
   const executorBackdrop = document.querySelector(".executor-backdrop");
   const executorGateCounts = document.querySelector("#executor-gate-counts");
   const incidentReplaySlider = document.querySelector("#incident-timeline-slider");
+  const mainContent = document.querySelector("#main-content");
+  const evidenceInspectorContent = document.querySelector("#evidence-inspector-content");
   const quickstartStatus = document.querySelector("#judge-quickstart-status");
   const quickstartCompare = document.querySelector("#judge-replay-compare");
   const evidenceSets = [];
@@ -70,6 +72,8 @@
   let portfolioInitialized = false;
   let playbackTimer;
   let executorMode = "live-watchlist";
+  let activeView = "dashboard";
+  let activeReplayMode = "synthetic-replay";
   let activeReplayMetric = "holderTrend";
   let selectedIncidentId = null;
   let incidentReplayPosition = 0;
@@ -213,18 +217,20 @@
   function openEvidence(index) {
     evidenceTitle.textContent = "Data trail & formulas";
     evidenceContent.innerHTML = renderEvidence(evidenceSets[index] ?? []);
-    setActiveNavigation("evidence");
+    setActiveNavigation(activeView);
     evidenceDrawer.showModal();
   }
 
   function openSelectedEvidence() {
     const token = selectedToken();
+    setActiveView("evidence");
+    renderEvidenceInspector();
     evidenceTitle.textContent = token
       ? `CoinGecko Trace · ${token.tokenAddress.slice(0, 5)}…${token.tokenAddress.slice(-5)}`
       : "CoinGecko Trace · No selected mint";
     if (!token) {
       evidenceContent.innerHTML = '<p class="empty-state">No selected mint evidence is available in this export.</p>';
-      setActiveNavigation("evidence");
+      setActiveNavigation(activeView);
       evidenceDrawer.showModal();
       return;
     }
@@ -245,8 +251,31 @@
     ]);
     evidenceTitle.textContent = `CoinGecko Trace · ${token.tokenAddress.slice(0, 5)}…${token.tokenAddress.slice(-5)}`;
     evidenceContent.innerHTML = `${coverageHtml}${renderEvidence(evidence)}`;
-    setActiveNavigation("evidence");
+    setActiveNavigation(activeView);
     evidenceDrawer.showModal();
+  }
+
+  function renderEvidenceInspector() {
+    const token = selectedToken();
+    if (!token) {
+      evidenceInspectorContent.innerHTML = '<p class="empty-state">No selected mint evidence is available in this export.</p>';
+      return;
+    }
+    const references = [
+      ...token.factors.holderTrend.evidence,
+      ...(token.factorSeriesStats?.holderTrend?.evidence ?? []),
+      ...token.factors.concentrationDrift.evidence,
+      ...(token.factorSeriesStats?.concentrationDrift?.evidence ?? []),
+      ...token.factors.liquidityDecay.evidence,
+      ...(token.factorSeriesStats?.liquidityDecay?.evidence ?? []),
+      ...(token.series.holders ?? []).flatMap((point) => point.evidence ?? []),
+      ...(token.series.top10Share ?? []).flatMap((point) => point.evidence ?? []),
+      ...(token.series.liquidity ?? []).flatMap((point) => point.evidence ?? []),
+    ];
+    const evidence = uniqueEvidence(references);
+    evidenceInspectorContent.innerHTML = `<p class="evidence-selected-mint"><strong>Selected mint</strong> · <code>${esc(token.tokenAddress)}</code> · ${esc(token.symbol || "symbol unavailable")}</p>
+      <p class="source-note">${evidence.length} exported provenance records · ${token.series.holders?.length ?? 0} holder samples · ${token.series.top10Share?.length ?? 0} concentration samples · ${token.series.liquidity?.length ?? 0} reserve samples</p>
+      ${renderEvidence(evidence)}`;
   }
 
   function openSyntheticPayload(scenario, event) {
@@ -275,7 +304,7 @@
     };
     evidenceTitle.textContent = "Data trail & formulas";
     evidenceContent.innerHTML = `<span class="badge synthetic">SYNTHETIC</span><pre class="payload-output">${esc(JSON.stringify(payload, null, 2))}</pre>`;
-    setActiveNavigation("evidence");
+    setActiveNavigation(activeView);
     evidenceDrawer.showModal();
   }
 
@@ -571,23 +600,67 @@
       ${records.length ? "" : '<p class="empty-state">No incidents have been recorded in the exported ledger.</p>'}`;
   }
 
+  function setActiveView(view, options = {}) {
+    const validViews = ["dashboard", "watchlist", "agent-report", "dry-run-gate", "evidence"];
+    const nextView = validViews.includes(view) ? view : "dashboard";
+    activeView = nextView;
+    document.querySelectorAll(".app-view[data-view]").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.view === nextView);
+    });
+    document.querySelectorAll("[data-view-extension]").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.viewExtension === nextView);
+    });
+    const activeMode = nextView === "watchlist" || nextView === "dashboard"
+      ? "live-watchlist"
+      : nextView === "agent-report" ? activeReplayMode : "";
+    viewModeButtons.forEach((button) => {
+      const selected = button.dataset.viewMode === activeMode;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+    setActiveNavigation(nextView);
+    if (nextView === "dashboard") renderIncidentLedger();
+    if (nextView === "evidence") renderEvidenceInspector();
+    if (options.syncHash !== false && window.location.hash !== `#${nextView}`) {
+      window.history.pushState(null, "", `#${nextView}`);
+    }
+    if (options.scroll !== false) {
+      mainContent.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
   function setViewMode(mode) {
-    const validMode = ["live-watchlist", "synthetic-replay", "incident-replay"].includes(mode)
-      ? mode
-      : "live-watchlist";
+    const routes = {
+      "live-watchlist": "watchlist",
+      "synthetic-replay": "agent-report",
+      "incident-replay": "agent-report",
+    };
+    const validMode = Object.hasOwn(routes, mode) ? mode : "live-watchlist";
+    activeReplayMode = validMode === "live-watchlist" ? activeReplayMode : validMode;
     viewModeButtons.forEach((button) => {
       const selected = button.dataset.viewMode === validMode;
       button.classList.toggle("active", selected);
       button.setAttribute("aria-pressed", String(selected));
     });
-    document.querySelectorAll("[data-page-view]").forEach((view) => {
-      view.hidden = view.dataset.pageView !== validMode;
-    });
-    if (validMode === "incident-replay") renderIncidentLedger();
-    if (validMode === "synthetic-replay") renderReplay();
-    setActiveNavigation(validMode === "incident-replay"
-      ? "incident-history"
-      : validMode === "synthetic-replay" ? "replay-title" : "dashboard");
+    setActiveView(routes[validMode]);
+    if (validMode === "incident-replay") {
+      const incident = archivedIncidents().find((item) => item.incidentId === selectedIncidentId) ??
+        archivedIncidents()[0];
+      if (incident) {
+        selectedIncidentId = incident.incidentId;
+        const points = incidentTimeline(incident);
+        const detectionIndex = points.findIndex((point) =>
+          Date.parse(point.timestamp) >= Date.parse(incident.detectedAt)
+        );
+        incidentReplayPosition = detectionIndex < 0 ? points.length - 1 : detectionIndex;
+        incidentReplayPanel.hidden = false;
+        renderIncidentReplay();
+      } else {
+        incidentReplayPanel.hidden = true;
+      }
+    } else if (validMode === "synthetic-replay") {
+      renderReplay();
+    }
   }
 
   function renderLive() {
@@ -951,6 +1024,7 @@
         renderTriage(token, preview);
         renderGateChecklist(token, preview);
         renderCompactWatchlist(tokens, token);
+        renderEvidenceInspector();
         const factors = token ? [
           ["Holder count", token.factors.holderTrend],
           ["Top-holder concentration", token.factors.concentrationDrift],
@@ -970,25 +1044,15 @@
       }
 
   function setActiveNavigation(target) {
-    document.querySelectorAll(".terminal-sidebar nav [aria-current]").forEach((item) =>
+    document.querySelectorAll(".terminal-sidebar [aria-current]").forEach((item) =>
       item.removeAttribute("aria-current")
     );
-    const active = target === "evidence"
-      ? document.querySelector(".terminal-sidebar [data-open-evidence]")
-      : document.querySelector(`.terminal-sidebar nav a[href="#${target}"]`);
+    const active = document.querySelector(`.terminal-sidebar [data-nav-view="${target}"]`);
     active?.setAttribute("aria-current", "location");
   }
 
   function updateActiveNavigation() {
-    const targetIds = ["dashboard", "watchlist", "agent-report", "dry-run-gate", "replay-title", "incident-history"];
-    const scrollPosition = window.scrollY + Math.min(window.innerHeight * .3, 220);
-    const current = targetIds
-      .map((id) => document.getElementById(id))
-      .filter((element) => element && !element.closest("[hidden]"))
-      .map((element) => ({ id: element.id, top: element.getBoundingClientRect().top + window.scrollY }))
-      .filter((item) => item.top <= scrollPosition)
-      .sort((left, right) => right.top - left.top)[0];
-    setActiveNavigation(current?.id ?? "dashboard");
+    setActiveNavigation(activeView);
   }
 
   function startJudgeReplay(scenarioId) {
@@ -1008,18 +1072,18 @@
     scenarioSelect.value = scenarioId;
     slider.value = String(position);
     setExecutorMode("synthetic-replay");
+    setViewMode("synthetic-replay");
     quickstartCompare.setAttribute("aria-pressed", scenarioId === "price-crash" ? "true" : "false");
     quickstartCompare.textContent = scenarioId === "price-crash"
       ? "Showing: price-crash · SAFE"
       : "Compare: price-crash false alarm";
     quickstartStatus.textContent = `Synthetic ${scenarioId} replay loaded at ${scenario.timeline[position].verdict}.`;
-    document.querySelector("#replay-title").scrollIntoView({ behavior: "smooth", block: "start" });
-    setActiveNavigation("watchlist");
   }
 
   function inspectJudgeExitMint() {
     const token = sortTokens((summary?.tokens ?? []).filter((item) => item.verdict === "EXIT"))[0];
     setExecutorMode("live-watchlist");
+    setActiveView("watchlist");
     if (token) {
       executorMintSelect.value = token.tokenAddress;
       renderLiveExecutorPreview();
@@ -1028,8 +1092,6 @@
       quickstartStatus.textContent = "No EXIT mint is present in the current live snapshot; no mint was substituted.";
     }
     renderTerminalDashboard();
-    document.querySelector("#agent-report").scrollIntoView({ behavior: "smooth", block: "start" });
-    setActiveNavigation("agent-report");
   }
 
   function replayFactor(name, value, threshold, evidence, status, breached) {
@@ -1773,6 +1835,7 @@
       setExecutorMode("live-watchlist");
       executorMintSelect.value = inspectButton.dataset.inspectMint;
       renderLiveExecutorPreview();
+      setActiveView("dry-run-gate");
       document.querySelector("#executor-title").scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
@@ -1794,7 +1857,7 @@
       if (log) {
         evidenceTitle.textContent = log.label;
         evidenceContent.innerHTML = `<pre class="payload-output">${esc(log.lines.join("\n"))}</pre>`;
-        setActiveNavigation("evidence");
+        setActiveView("agent-report");
         evidenceDrawer.showModal();
       }
       return;
@@ -1867,16 +1930,27 @@
   evidenceDrawer.addEventListener("cancel", () => {
     window.setTimeout(updateActiveNavigation, 0);
   });
-  document.querySelectorAll(".terminal-sidebar nav a").forEach((link) => {
+  document.querySelectorAll(".terminal-sidebar [data-nav-view]").forEach((link) => {
     link.addEventListener("click", (event) => {
       event.preventDefault();
-      const target = document.querySelector(link.getAttribute("href"));
-      if (!target) return;
-      if (target.id === "incident-history") setViewMode("incident-replay");
-      if (target.id === "replay-title") setViewMode("synthetic-replay");
-      setActiveNavigation(target.id);
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      setActiveView(link.dataset.navView);
     });
+  });
+  document.querySelector(".terminal-sidebar .brand").addEventListener("click", (event) => {
+    event.preventDefault();
+    setActiveView("dashboard");
+  });
+  const viewFromHash = () => {
+    const candidate = window.location.hash.slice(1);
+    return ["dashboard", "watchlist", "agent-report", "dry-run-gate", "evidence"].includes(candidate)
+      ? candidate
+      : "dashboard";
+  };
+  window.addEventListener("popstate", () => {
+    setActiveView(viewFromHash(), { syncHash: false });
+  });
+  window.addEventListener("hashchange", () => {
+    setActiveView(viewFromHash(), { syncHash: false });
   });
   document.querySelector("#judge-inspect-exit").addEventListener("click", inspectJudgeExitMint);
   document.querySelector("#judge-run-replay").addEventListener("click", () => startJudgeReplay("slow-rug"));
@@ -1928,10 +2002,12 @@
   executorMintSelect.addEventListener("change", () => {
     renderLiveExecutorPreview();
     renderTerminalDashboard();
+    renderEvidenceInspector();
   });
   terminalSearch.addEventListener("input", () => {
     const query = terminalSearch.value.trim().toLocaleLowerCase();
     terminalSearchClear.hidden = !query;
+    if (query && activeView !== "watchlist") setActiveView("watchlist");
     liveTarget.querySelectorAll(".token-card").forEach((card) => {
       const mint = card.dataset.searchMint?.toLocaleLowerCase() ?? "";
       const symbol = card.dataset.searchSymbol?.toLocaleLowerCase() ?? "";
@@ -2021,7 +2097,13 @@
   setExecutorMode("live-watchlist");
   renderTerminalDashboard();
   renderReplay();
-  setViewMode("live-watchlist");
+  const initialView = window.location.hash
+    ? viewFromHash()
+    : "dashboard";
+  if (window.location.hash !== `#${initialView}`) {
+    window.history.replaceState(null, "", `#${initialView}`);
+  }
+  setActiveView(initialView, { syncHash: false, scroll: false });
   updateActiveNavigation();
   refreshAge();
   setInterval(refreshAge, 60_000);

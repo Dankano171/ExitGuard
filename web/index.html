@@ -15,13 +15,11 @@
     <aside class="terminal-sidebar" aria-label="Primary navigation">
       <a class="brand" href="#top" aria-label="ExitGuard home"><span class="brand-mark">E</span><span>EXITGUARD</span></a>
       <nav>
-        <a href="#dashboard"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" rx="1"></rect><rect x="9.5" y="1.5" width="5" height="5" rx="1"></rect><rect x="1.5" y="9.5" width="5" height="5" rx="1"></rect><rect x="9.5" y="9.5" width="5" height="5" rx="1"></rect></svg>Dashboard</a>
-        <a href="#watchlist"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M2 8h12M2 12.5h12"></path><circle cx="4" cy="3.5" r=".7"></circle><circle cx="8" cy="8" r=".7"></circle><circle cx="12" cy="12.5" r=".7"></circle></svg>Watchlist</a>
-        <a href="#agent-report"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h7l3 3v10H3zM10 1.5v3h3M5.5 8h5M5.5 10.5h5"></path></svg>Agent Report</a>
-        <a href="#dry-run-gate"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 7V4.5a5 5 0 0 1 10 0V7"></path><rect x="2" y="7" width="12" height="7.5" rx="1.5"></rect><path d="M8 9.5v3"></path></svg>Dry-Run Gate</a>
-        <a href="#replay-title"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12V8h3v4zm4.5 0V5h3v7zm4.5 0V2h3v10z"></path></svg>Synthetic Replay</a>
-        <a href="#incident-history"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M2 8h12M2 13h8"></path><circle cx="12.5" cy="12.5" r="2"></circle><path d="M12.5 11.5v1l.7.5"></path></svg>Incident History</a>
-        <button type="button" class="nav-evidence" data-open-evidence><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.3"></circle><path d="m10 10 4 4M5 6.8h3.6M6.8 5v3.6"></path></svg>Evidence Modal</button>
+        <a href="#dashboard" data-nav-view="dashboard" aria-current="location"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" rx="1"></rect><rect x="9.5" y="1.5" width="5" height="5" rx="1"></rect><rect x="1.5" y="9.5" width="5" height="5" rx="1"></rect><rect x="9.5" y="9.5" width="5" height="5" rx="1"></rect></svg>Dashboard</a>
+        <a href="#watchlist" data-nav-view="watchlist"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M2 8h12M2 12.5h12"></path><circle cx="4" cy="3.5" r=".7"></circle><circle cx="8" cy="8" r=".7"></circle><circle cx="12" cy="12.5" r=".7"></circle></svg>Watchlist</a>
+        <a href="#agent-report" data-nav-view="agent-report"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h7l3 3v10H3zM10 1.5v3h3M5.5 8h5M5.5 10.5h5"></path></svg>Agent Report</a>
+        <a href="#dry-run-gate" data-nav-view="dry-run-gate"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 7V4.5a5 5 0 0 1 10 0V7"></path><rect x="2" y="7" width="12" height="7.5" rx="1.5"></rect><path d="M8 9.5v3"></path></svg>Dry-Run Gate</a>
+        <a href="#evidence" data-nav-view="evidence"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.3"></circle><path d="m10 10 4 4M5 6.8h3.6M6.8 5v3.6"></path></svg>Evidence</a>
       </nav>
       <div class="policy-card"><span class="policy-dot"></span><strong>Deterministic Engine</strong><span>Policy Active</span></div>
     </aside>
@@ -44,24 +42,6 @@
       </div>
     </header>
 
-    <section class="dashboard-intro">
-      <h1>A stop-loss watches price. ExitGuard watches structure.</h1>
-      <div class="judge-quickstart" aria-label="Judge quick start">
-        <button type="button" id="judge-inspect-exit">1. Inspect Real EXIT Mint</button>
-        <div class="judge-replay-action">
-          <button type="button" id="judge-run-replay">2. Reproduce Synthetic Slow-Rug</button>
-          <button type="button" id="judge-replay-compare" class="judge-compare" aria-pressed="false">Compare: price-crash false alarm</button>
-        </div>
-        <button type="button" id="judge-open-evidence">3. Verify Raw CoinGecko Trace</button>
-      </div>
-      <p id="judge-quickstart-status" class="judge-quickstart-status" aria-live="polite"></p>
-      <p>Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.</p>
-      <p class="architecture">CoinGecko observations flow into append-only snapshots, deterministic scoring, evidence traces and a static export; transaction previews are unsigned simulations behind separate execution gates.</p>
-      <ol class="process-strip" aria-label="ExitGuard process">
-        <li>Poll</li><li>Score</li><li>Trace</li><li>Simulate</li><li>Gate</li>
-      </ol>
-    </section>
-
     <section class="status-bar" aria-label="Export status">
       <!-- EXPORT_STATUS_START -->
 <div class="status-item">
@@ -74,23 +54,51 @@
 <!-- EXPORT_STATUS_END -->
     </section>
 
-    <main>
-      <section id="dashboard" class="kpi-grid" data-page-view="live-watchlist" aria-label="Watchlist overview">
+    <main id="main-content">
+      <section class="app-view active" data-view="dashboard">
+      <section class="dashboard-intro">
+        <h1>A stop-loss watches price. ExitGuard watches structure.</h1>
+        <div class="judge-quickstart" aria-label="Judge quick start">
+          <button type="button" id="judge-inspect-exit">1. Inspect Real EXIT Mint</button>
+          <div class="judge-replay-action">
+            <button type="button" id="judge-run-replay">2. Reproduce Synthetic Slow-Rug</button>
+            <button type="button" id="judge-replay-compare" class="judge-compare" aria-pressed="false">Compare: price-crash false alarm</button>
+          </div>
+          <button type="button" id="judge-open-evidence">3. Verify Raw CoinGecko Trace</button>
+        </div>
+        <p id="judge-quickstart-status" class="judge-quickstart-status" aria-live="polite"></p>
+        <p>Tracks CoinGecko holder counts, top-10 concentration and pinned-pool liquidity. Price alone never triggers an exit.</p>
+        <p class="architecture">CoinGecko observations flow into append-only snapshots, deterministic scoring, evidence traces and a static export; transaction previews are unsigned simulations behind separate execution gates.</p>
+        <ol class="process-strip" aria-label="ExitGuard process">
+          <li>Poll</li><li>Score</li><li>Trace</li><li>Simulate</li><li>Gate</li>
+        </ol>
+      </section>
+      <section id="dashboard" class="kpi-grid" aria-label="Watchlist overview">
         <article class="kpi-card"><span>Tracked Mints</span><strong id="kpi-tracked">0</strong><small>From exported watchlist</small></article>
         <article class="kpi-card"><span>Scored vs. Warming Up</span><strong id="kpi-scored">0 / 0</strong><small>Comparable factors vs. insufficient data</small></article>
         <article class="kpi-card"><span>Active Alerts</span><strong id="kpi-alerts">0 EXIT · 0 WATCH</strong><small>Deterministic verdicts</small></article>
         <article class="kpi-card"><span>Poll Cadence &amp; Health</span><strong id="kpi-poll">Unavailable</strong><small id="kpi-poll-detail">Latest exported poll</small></article>
         <article class="kpi-card"><span>Execution Mode</span><strong>RPC Simulated</strong><small class="locked-copy">Live Locked</small></article>
       </section>
-      <section class="section" data-page-view="live-watchlist" aria-label="Selected mint inspection">
+      <section class="section" aria-label="Selected mint inspection">
         <div class="inspection-grid">
           <article class="terminal-panel"><p class="eyebrow">PORTFOLIO DISTRIBUTION</p><h2>Watchlist structure</h2><div id="distribution-chart"></div></article>
           <article class="terminal-panel"><p class="eyebrow">STRUCTURAL RISK GAUGE</p><h2 id="gauge-title">Selected mint</h2><div id="risk-gauge"></div></article>
           <article class="terminal-panel selected-overview"><p class="eyebrow">TOKEN &amp; EVIDENCE OVERVIEW</p><h2>Selected mint</h2><div id="token-overview"></div></article>
         </div>
       </section>
+      <section id="incident-history" class="section incident-history-section" aria-labelledby="incident-history-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">PERSISTENT INCIDENT LEDGER</p><h2 id="incident-history-title">Incident History</h2></div>
+          <span id="incident-history-count" class="badge">0 incidents</span>
+        </div>
+        <p id="incident-history-note" class="section-copy" aria-live="polite"></p>
+        <div id="incident-history-list" class="incident-history-list"></div>
+      </section>
+      </section>
 
-      <section aria-labelledby="live-title" class="section" data-page-view="live-watchlist">
+      <section class="app-view" data-view="watchlist">
+      <section aria-labelledby="live-title" class="section">
         <!-- TODO: Add CoinGecko brand assets only after brand-guideline review; the current attribution is text-only. -->
         <div class="section-heading">
           <div><h2 id="live-title">Risk dashboard</h2></div>
@@ -138,15 +146,15 @@
         </div>
       </section>
 
-      <section class="section" data-page-view="live-watchlist" aria-label="Grounded mint analysis">
-        <div class="analysis-grid">
-          <article id="agent-report" class="terminal-panel"><p class="eyebrow">GROUNDED AGENT TRIAGE REPORT</p><h2>Evidence-backed assessment</h2><div id="triage-report"></div></article>
-          <article id="dry-run-gate" class="terminal-panel"><p class="eyebrow">DETERMINISTIC GATE</p><h2>Liquidity &amp; execution checklist</h2><div id="gate-checklist"></div></article>
-          <article id="watchlist" class="terminal-panel"><p class="eyebrow">TRACKED WATCHLIST</p><h2>Structure &amp; wallet reaction</h2><div id="compact-watchlist"></div><div id="wallet-status" class="wallet-status">Wallet not connected. Read-only connection only.</div><div id="wallet-brief"></div></article>
-        </div>
+      <article id="watchlist" class="terminal-panel"><p class="eyebrow">TRACKED WATCHLIST</p><h2>Structure &amp; wallet reaction</h2><div id="compact-watchlist"></div><div id="wallet-status" class="wallet-status">Wallet not connected. Read-only connection only.</div><div id="wallet-brief"></div></article>
+
       </section>
 
-      <section aria-labelledby="replay-title" class="section replay-section" data-page-view="synthetic-replay">
+      <section class="app-view" data-view="agent-report">
+      <section class="section" aria-label="Grounded mint analysis">
+        <article id="agent-report" class="terminal-panel"><p class="eyebrow">GROUNDED AGENT TRIAGE REPORT</p><h2>Evidence-backed assessment</h2><div id="triage-report"></div></article>
+      </section>
+      <section aria-labelledby="replay-title" class="section replay-section">
         <div class="section-heading">
           <div><h2 id="replay-title">Scenario replay</h2></div>
           <span class="badge synthetic">SYNTHETIC</span>
@@ -171,28 +179,25 @@
         <div id="timeline-list" class="timeline-list"></div>
       </section>
 
-      <section id="incident-history" class="section incident-history-section" data-page-view="incident-replay" aria-labelledby="incident-history-title">
+      <section id="incident-replay-panel" class="incident-replay-panel" aria-labelledby="incident-replay-title" hidden>
         <div class="section-heading">
-          <div><p class="eyebrow">PERSISTENT INCIDENT LEDGER</p><h2 id="incident-history-title">Incident History</h2></div>
-          <span id="incident-history-count" class="badge">0 incidents</span>
+          <div><p class="eyebrow">ARCHIVED COINGECKO OBSERVATIONS</p><h3 id="incident-replay-title">Incident Replay</h3></div>
+          <span id="incident-replay-status" class="badge"></span>
         </div>
-        <p id="incident-history-note" class="section-copy" aria-live="polite"></p>
-        <div id="incident-history-list" class="incident-history-list"></div>
-        <section id="incident-replay-panel" class="incident-replay-panel" aria-labelledby="incident-replay-title" hidden>
-          <div class="section-heading">
-            <div><p class="eyebrow">ARCHIVED COINGECKO OBSERVATIONS</p><h3 id="incident-replay-title">Incident Replay</h3></div>
-            <span id="incident-replay-status" class="badge"></span>
-          </div>
-          <p id="incident-replay-summary" class="section-copy"></p>
-          <div class="master-scrubber incident-scrubber">
-            <label for="incident-timeline-slider">INCIDENT TIMELINE <span id="incident-scrubber-position" class="mono"></span></label>
-            <input id="incident-timeline-slider" class="timeline-slider" type="range" min="0" max="0" value="0">
-          </div>
-          <div id="incident-replay-chart" class="incident-replay-chart"></div>
-          <div id="incident-replay-metrics" class="incident-replay-metrics"></div>
-        </section>
+        <p id="incident-replay-summary" class="section-copy"></p>
+        <div class="master-scrubber incident-scrubber">
+          <label for="incident-timeline-slider">INCIDENT TIMELINE <span id="incident-scrubber-position" class="mono"></span></label>
+          <input id="incident-timeline-slider" class="timeline-slider" type="range" min="0" max="0" value="0">
+        </div>
+        <div id="incident-replay-chart" class="incident-replay-chart"></div>
+        <div id="incident-replay-metrics" class="incident-replay-metrics"></div>
+      </section>
       </section>
 
+      <section class="app-view" data-view="dry-run-gate">
+      <section class="section" aria-label="Deterministic execution checklist">
+        <article id="dry-run-gate" class="terminal-panel"><p class="eyebrow">DETERMINISTIC GATE</p><h2>Liquidity &amp; execution checklist</h2><div id="gate-checklist"></div></article>
+      </section>
       <section aria-labelledby="executor-title" class="section">
         <div class="section-heading">
           <div><h2 id="executor-title">Executor preview</h2></div>
@@ -220,8 +225,20 @@
           </div>
         </details>
       </section>
+      </section>
 
-      <section aria-labelledby="portfolio-title" class="section portfolio-builder" data-page-view="live-watchlist">
+      <section id="evidence" class="app-view" data-view="evidence">
+        <section class="section evidence-inspector" aria-labelledby="evidence-page-title">
+          <div class="section-heading">
+            <div><p class="eyebrow">COINGECKO PROVENANCE</p><h2 id="evidence-page-title">Evidence Inspector</h2></div>
+            <button type="button" class="evidence-button" data-open-evidence>Open full evidence modal</button>
+          </div>
+          <p class="section-copy">Browse the selected mint’s exported CoinGecko endpoints, key-free parameters, fetch timestamps, parsed values, and sample traces. Raw response bodies are not included in this static export.</p>
+          <div id="evidence-inspector-content"></div>
+        </section>
+      </section>
+
+      <section aria-labelledby="portfolio-title" class="section portfolio-builder watchlist-extension" data-view-extension="watchlist">
         <div class="section-heading">
           <div><h2 id="portfolio-title">Portfolio verdict check</h2></div>
           <span class="source-note">No browser API calls or keys</span>
@@ -243,8 +260,7 @@
 <!-- PORTFOLIO_COUNTS_END -->
         </dl>
       </section>
-
-      <section class="section info-grid" data-page-view="live-watchlist">
+      <section class="section info-grid">
         <article class="info-panel">
           <h2>How ExitGuard works</h2>
           <p>Deterministic verdicts use comparable holder, top-holder concentration and pinned-pool liquidity history; unavailable factors are excluded, and fewer than two available factors fail closed as INSUFFICIENT_DATA. The dashboard reads static exported data, and transaction previews simulate unsigned transactions without sending them.</p>
