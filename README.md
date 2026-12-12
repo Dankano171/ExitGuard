@@ -18,21 +18,21 @@ ExitGuard is a post-entry slow-rug monitor for Solana token positions. A schedul
   <tr>
     <td align="center" width="50%">
       <strong>Live Dashboard</strong><br>
-      <img src="docs/1796888588911.jpg" width="100%" alt="ExitGuard Live Dashboard">
+      <img src="docs/1797030094911.jpg" width="100%" alt="ExitGuard Live Dashboard">
     </td>
     <td align="center" width="50%">
       <strong>Dry-Run Executor</strong><br>
-      <img src="docs/Screenshot_20261210-085404.jpg" width="100%" alt="ExitGuard Dry-Run Executor">
+      <img src="docs/1797030354660.jpg" width="100%" alt="ExitGuard Dry-Run Executor">
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
       <strong>Structural Replay</strong><br>
-      <img src="docs/1796888917209.jpg" width="100%" alt="Structural Replay">
+      <img src="docs/1797030334924.jpg" width="100%" alt="Structural Replay">
     </td>
     <td align="center" width="50%">
       <strong>Scenario Replay</strong><br>
-      <img src="docs/1796888952028.jpg" width="100%" alt="Scenario Replay">
+      <img src="docs/1797030614328.jpg" width="100%" alt="Scenario Replay">
     </td>
   </tr>
 </table>
