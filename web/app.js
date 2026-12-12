@@ -39,13 +39,30 @@
   const executorPreviewCopy = document.querySelector("#executor-preview-copy");
   const executorModePill = document.querySelector("#executor-mode-pill");
   const previewModeButtons = document.querySelectorAll("[data-preview-mode]");
+  const viewModeButtons = document.querySelectorAll("[data-view-mode]");
   const playButton = document.querySelector("#play-button");
   const themeToggle = document.querySelector("#theme-toggle");
   const terminalSearch = document.querySelector("#terminal-search");
+  const terminalSearchClear = document.querySelector("#terminal-search-clear");
   const terminalSearchableWallet = document.querySelector("#wallet-status");
+  const incidentHistoryList = document.querySelector("#incident-history-list");
+  const incidentHistoryNote = document.querySelector("#incident-history-note");
+  const incidentHistoryCount = document.querySelector("#incident-history-count");
+  const incidentReplayModeButton = document.querySelector("#incident-replay-mode");
+  const incidentReplayPanel = document.querySelector("#incident-replay-panel");
+  const incidentReplaySummary = document.querySelector("#incident-replay-summary");
+  const incidentReplayStatus = document.querySelector("#incident-replay-status");
+  const incidentReplayChart = document.querySelector("#incident-replay-chart");
+  const incidentReplayMetrics = document.querySelector("#incident-replay-metrics");
+  const chartTooltip = document.querySelector("#chart-tooltip");
+  const executorAccordion = document.querySelector(".executor-accordion");
+  const executorBackdrop = document.querySelector(".executor-backdrop");
+  const executorGateCounts = document.querySelector("#executor-gate-counts");
+  const incidentReplaySlider = document.querySelector("#incident-timeline-slider");
   const quickstartStatus = document.querySelector("#judge-quickstart-status");
   const quickstartCompare = document.querySelector("#judge-replay-compare");
   const evidenceSets = [];
+  const evidenceSetIndices = new Map();
   const engineLogSets = [];
   let terminalSparklineId = 0;
   const verdictPriority = { EXIT: 0, WATCH: 1, SAFE: 2, INSUFFICIENT_DATA: 3 };
@@ -53,6 +70,10 @@
   let portfolioInitialized = false;
   let playbackTimer;
   let executorMode = "live-watchlist";
+  let activeReplayMetric = "holderTrend";
+  let selectedIncidentId = null;
+  let incidentReplayPosition = 0;
+  const copiedMintTimers = new WeakMap();
   const staleAfterMs = 90 * 60 * 1000;
   const concentrationNotComparable =
     "Top-10 holders changed between samples; not comparable, not used in this verdict";
@@ -60,9 +81,44 @@
   function applyTheme(theme) {
     const selected = theme === "light" ? "light" : "dark";
     document.documentElement.dataset.theme = selected;
-    themeToggle.textContent = selected === "dark" ? "Light" : "Dark";
+    themeToggle.innerHTML = selected === "dark"
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42"></path><circle cx="12" cy="12" r="4"></circle></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5 8.5 8.5 0 1 0 20.5 15.2Z"></path></svg>';
     themeToggle.setAttribute("aria-pressed", selected === "light" ? "true" : "false");
     themeToggle.setAttribute("aria-label", selected === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  }
+
+  function copyMintButton(mint) {
+    return `<button type="button" class="mint-copy-button" data-copy-mint="${esc(mint)}" aria-label="Copy mint ${esc(mint)}" title="Copy mint address"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="2" width="9" height="10" rx="1.5"></rect><path d="M3 5H2v9h9v-1"></path></svg></button>`;
+  }
+
+  async function copyMint(button) {
+    const mint = button.dataset.copyMint;
+    if (!mint || !window.navigator.clipboard?.writeText) {
+      button.dataset.copyState = "failed";
+      button.title = "Clipboard access is unavailable in this context";
+      button.setAttribute("aria-label", "Mint copy unavailable");
+      return;
+    }
+    try {
+      await window.navigator.clipboard.writeText(mint);
+      button.dataset.copyState = "copied";
+      button.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3.2 3.2L13 4.5"></path></svg><span>Copied!</span>';
+      button.setAttribute("aria-label", "Copied!");
+      button.title = "Copied!";
+      window.clearTimeout(copiedMintTimers.get(button));
+      const timer = window.setTimeout(() => {
+        button.dataset.copyState = "";
+        button.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="2" width="9" height="10" rx="1.5"></rect><path d="M3 5H2v9h9v-1"></path></svg>';
+        button.setAttribute("aria-label", `Copy mint ${mint}`);
+        button.title = "Copy mint address";
+      }, 1600);
+      copiedMintTimers.set(button, timer);
+    } catch {
+      button.dataset.copyState = "failed";
+      button.title = "Mint copy failed";
+      button.setAttribute("aria-label", "Mint copy failed");
+    }
   }
 
   try {
@@ -90,6 +146,18 @@
   const verdictClass = (verdict) => verdict.toLowerCase();
   const paramsText = (params) => Object.entries(params ?? {})
     .map(([name, value]) => `${name}=${value}`).join(", ") || "none";
+  const incidentRecords = () => Array.isArray(summary?.incidentLedger?.incidents)
+    ? summary.incidentLedger.incidents
+    : [];
+  const archivedIncidents = () => incidentRecords().filter((incident) =>
+    Array.isArray(incident.archivedSeries) && incident.archivedSeries.length > 0
+  );
+  const formatIncidentTime = (timestamp) => timestamp && Number.isFinite(Date.parse(timestamp))
+    ? new Date(timestamp).toLocaleString()
+    : "Not recorded";
+  const incidentStatusClass = (status) => status === "RECOVERED"
+    ? "safe"
+    : status === "CONFIRMED" ? "exit" : "watch";
   const evidenceValue = (item) => item.parsedValue === null || item.parsedValue === undefined
     ? "N/A" : String(item.parsedValue);
   const sortTokens = (tokens) => [...tokens].sort((left, right) =>
@@ -118,13 +186,19 @@
   }
 
   function evidenceButton(items, label = "Evidence") {
-    const index = evidenceSets.push(uniqueEvidence(items)) - 1;
+    const evidence = uniqueEvidence(items);
+    const key = JSON.stringify(evidence);
+    let index = evidenceSetIndices.get(key);
+    if (index === undefined) {
+      index = evidenceSets.push(evidence) - 1;
+      evidenceSetIndices.set(key, index);
+    }
     return `<button class="evidence-button" type="button" data-evidence-index="${index}">${esc(label)}</button>`;
   }
 
   function renderEvidence(items) {
     if (!items.length) return '<p class="empty-state">No evidence references are available for this value.</p>';
-    return items.map((item) => `<article class="evidence-item">
+    return `<p class="source-note">This static export includes CoinGecko endpoint, key-free parameters, fetch time, and parsed values. The raw response body is not included in the exported evidence.</p>${items.map((item) => `<article class="evidence-item">
       <h3>${esc(item.metric ?? "Derived value")}: ${esc(evidenceValue(item))}</h3>
       <dl>
         <dt>Endpoint</dt><dd>${esc(item.endpoint)}</dd>
@@ -133,7 +207,7 @@
         <dt>Parsed value</dt><dd>${esc(evidenceValue(item))}</dd>
         <dt>Derivation</dt><dd class="derivation">${esc(item.derivation ?? "Parsed or computed value used by the risk report.")}</dd>
       </dl>
-    </article>`).join("");
+    </article>`).join("")}`;
   }
 
   function openEvidence(index) {
@@ -239,6 +313,12 @@
     const singlePoint = points.length === 1
       ? `<circle class="series-line${breached ? " breach-segment" : ""}" cx="${x(0).toFixed(1)}" cy="${y(points[0].value).toFixed(1)}" r="3"></circle>`
       : "";
+    const hoverPoints = points.map((point, index) => {
+      const previous = points[index - 1];
+      const delta = previous ? point.value - previous.value : null;
+      const detail = `${point.timestamp} · ${point.value} · delta ${delta === null ? "N/A" : `${delta > 0 ? "+" : ""}${delta}`}`;
+      return `<circle class="sparkline-hit-target" cx="${x(index).toFixed(1)}" cy="${y(point.value).toFixed(1)}" r="7" tabindex="0" data-chart-tooltip="${esc(detail)}"></circle>`;
+    }).join("");
     const thresholdLine = Number.isFinite(threshold)
       ? `<line class="threshold-line" x1="0" x2="${width}" y1="${y(threshold).toFixed(1)}" y2="${y(threshold).toFixed(1)}"><title>Risk threshold</title></line>`
       : "";
@@ -249,7 +329,7 @@
     return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} history sparkline">
       <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity=".30"></stop><stop offset="100%" stop-color="${breached ? "var(--danger)" : "var(--safe)"}" stop-opacity="0"></stop></linearGradient></defs>
       <line class="grid-line" x1="0" x2="${width}" y1="${height - padding}" y2="${height - padding}"></line>
-      <path class="sparkline-fill" d="${fillPath}" fill="url(#${gradientId})"></path>${thresholdZone}${thresholdLine}${segments}${singlePoint}
+      <path class="sparkline-fill" d="${fillPath}" fill="url(#${gradientId})"></path>${thresholdZone}${thresholdLine}${segments}${singlePoint}${hoverPoints}
       ${last ? `<circle class="sparkline-last-point${breached ? " breached" : ""}" cx="${x(points.length - 1).toFixed(1)}" cy="${y(last.value).toFixed(1)}" r="3.5"></circle>` : ""}
     </svg>`;
   }
@@ -286,7 +366,7 @@
       </div>`;
     }
     return `<div class="donut-wrap">
-      <svg class="${classes}" viewBox="0 0 72 72" role="img" aria-label="${esc(title)}">
+      <svg class="${classes}" viewBox="0 0 72 72" role="img" aria-label="${esc(title)}" data-chart-tooltip="${esc(`Top-10 share ${share.toFixed(2)}% · ${points.at(-1).timestamp} · delta from first ${signed(share - points[0].value, " pp")}`)}">
         <circle class="donut-track" cx="36" cy="36" r="${radius}"></circle>
         <circle class="donut-value" cx="36" cy="36" r="${radius}" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}"></circle>
         <text class="donut-label" x="36" y="37">${available ? `${share.toFixed(0)}%` : "N/A"}</text>
@@ -411,6 +491,105 @@
     return `Verdict used: ${used.join(", ") || "none"}. Unavailable: ${unavailable.join(", ") || "none"}.`;
   }
 
+  function thresholdRows(thresholds) {
+    if (!thresholds || typeof thresholds !== "object") return "";
+    return Object.entries(thresholds).map(([key, value]) =>
+      `<li><span>${esc(key.replaceAll(/([A-Z])/g, " $1"))}</span><strong>${esc(value)}</strong></li>`
+    ).join("");
+  }
+
+  function renderIncidentCard(incident) {
+    const factors = (incident.triggeringFactors ?? []).map((factor) =>
+      `<li><strong>${esc(factor.key.replaceAll(/([A-Z])/g, " $1"))}</strong><span>${esc(factor.value)} vs ${esc(factor.threshold)} · ${esc(factor.phase.toLowerCase())}</span></li>`
+    ).join("");
+    const hasArchive = Array.isArray(incident.archivedSeries) && incident.archivedSeries.length > 0;
+    const exitTime = incident.confirmedAt
+      ? formatIncidentTime(incident.confirmedAt)
+      : "No EXIT confirmation recorded";
+    const archivedById = new Map((incident.archivedSeries ?? []).map((observation) =>
+      [observation.observationId, observation]
+    ));
+    const evidence = evidenceButton((incident.evidenceRefs ?? []).map((reference) => ({
+      metric: reference.metric,
+      parsedValue: archivedById.get(reference.observationId)?.value,
+      endpoint: reference.endpoint,
+      params: reference.params,
+      timestamp: reference.timestamp,
+      derivation: `Incident archive observation ${reference.observationId}`,
+    })), "Evidence trace");
+    return `<article class="incident-card">
+      <header class="incident-card-head">
+        <div>
+          <div class="incident-mint-line"><strong>${esc(incident.symbol || "Unknown token")}</strong><code>${esc(incident.tokenMint)}</code>${copyMintButton(incident.tokenMint)}</div>
+          <p>Detected <time datetime="${esc(incident.detectedAt)}">${esc(formatIncidentTime(incident.detectedAt))}</time></p>
+        </div>
+        <span class="badge ${incidentStatusClass(incident.status)}">${esc(incident.status)}</span>
+      </header>
+      <dl class="incident-timestamps">
+        <div><dt>Original EXIT timestamp</dt><dd>${esc(exitTime)}</dd></div>
+        <div><dt>Resolved</dt><dd>${esc(incident.resolvedAt ? formatIncidentTime(incident.resolvedAt) : "Active")}</dd></div>
+      </dl>
+      <details class="incident-evidence-details">
+        <summary>Factors &amp; thresholds</summary>
+        <div class="incident-detail-grid">
+          <div><h4>Triggering factors</h4><ul class="incident-factor-list">${factors || "<li>No factor values recorded</li>"}</ul></div>
+          <div><h4>Thresholds at detection</h4><ul class="incident-threshold-list">${thresholdRows(incident.thresholdsAtDetection) || "<li>Unavailable</li>"}</ul></div>
+        </div>
+      </details>
+      <div class="incident-card-actions">
+        <span class="source-note">${hasArchive ? `${incident.archivedSeries.length} archived observations · ${incident.evidenceRefs?.length ?? 0} evidence refs` : "No archived observations"}</span>
+        ${evidence}
+        <button type="button" class="incident-replay-button" data-replay-incident="${esc(incident.incidentId)}"${hasArchive ? "" : " disabled"}>Replay Incident</button>
+      </div>
+    </article>`;
+  }
+
+  function renderIncidentLedger() {
+    const records = incidentRecords().slice().sort((left, right) => {
+      const activeDifference = Number(left.status === "RECOVERED") - Number(right.status === "RECOVERED");
+      return activeDifference ||
+        Date.parse(right.detectedAt) - Date.parse(left.detectedAt) ||
+        left.incidentId.localeCompare(right.incidentId);
+    });
+    const active = records.filter((incident) => incident.status !== "RECOVERED");
+    const recovered = records.filter((incident) => incident.status === "RECOVERED");
+    const archived = archivedIncidents();
+    const activeConfirmedCount = summary?.incidentLedger?.activeConfirmedCount ??
+      active.filter((incident) => incident.status === "CONFIRMED").length;
+    const recoveredCount = summary?.incidentLedger?.recoveredCount ?? recovered.length;
+    incidentHistoryCount.textContent = `${records.length} incident${records.length === 1 ? "" : "s"}`;
+    incidentReplayModeButton.disabled = archived.length === 0;
+    incidentHistoryNote.textContent = archived.length
+      ? `${active.length} active (${activeConfirmedCount} confirmed) · ${recoveredCount} recovered · ${archived.length} archived for local replay. CoinGecko data attribution: see provenance in each replay.`
+      : `No archived incidents are recorded yet. ${active.length} active · ${recoveredCount} recovered in this local ledger.`;
+    incidentHistoryList.innerHTML = `${active.length
+      ? `<section class="incident-group"><h3>Active incidents <span>${active.length}</span></h3>${active.map(renderIncidentCard).join("")}</section>`
+      : ""}
+      ${recovered.length
+        ? `<section class="incident-group"><h3>Recovered incidents <span>${recovered.length}</span></h3>${recovered.map(renderIncidentCard).join("")}</section>`
+        : ""}
+      ${records.length ? "" : '<p class="empty-state">No incidents have been recorded in the exported ledger.</p>'}`;
+  }
+
+  function setViewMode(mode) {
+    const validMode = ["live-watchlist", "synthetic-replay", "incident-replay"].includes(mode)
+      ? mode
+      : "live-watchlist";
+    viewModeButtons.forEach((button) => {
+      const selected = button.dataset.viewMode === validMode;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+    document.querySelectorAll("[data-page-view]").forEach((view) => {
+      view.hidden = view.dataset.pageView !== validMode;
+    });
+    if (validMode === "incident-replay") renderIncidentLedger();
+    if (validMode === "synthetic-replay") renderReplay();
+    setActiveNavigation(validMode === "incident-replay"
+      ? "incident-history"
+      : validMode === "synthetic-replay" ? "replay-title" : "dashboard");
+  }
+
   function renderLive() {
     const tokens = sortTokens(summary?.tokens ?? []);
     liveTarget.classList.remove("skeleton-container");
@@ -472,9 +651,9 @@
       const exitAction = token.verdict === "EXIT"
         ? `<button class="inspect-exit-button" type="button" data-inspect-mint="${esc(token.tokenAddress)}">Inspect dry-run simulation</button>`
         : "";
-      return `<article class="token-card${warming ? " insufficient" : ""}${token.verdict === "EXIT" ? " exit-card" : ""}">
+      return `<article class="token-card${warming ? " insufficient" : ""}${token.verdict === "EXIT" ? " exit-card" : ""}" data-search-mint="${esc(token.tokenAddress)}" data-search-symbol="${esc(token.symbol ?? "")}">
         <div class="token-head">
-          <div class="token-name"><p class="eyebrow">SOLANA MINT</p><p class="mint">${esc(token.tokenAddress)}</p></div>
+          <div class="token-name"><p class="eyebrow">SOLANA MINT</p><div class="mint-line"><p class="mint">${esc(token.tokenAddress)}</p>${copyMintButton(token.tokenAddress)}</div></div>
           <div class="token-verdict">
             <span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict)}</span>
             ${warming ? '<span class="warming-label">Warming up</span>' : ""}
@@ -552,12 +731,13 @@
       trackedMintSearchStatus.textContent = tokens.length
         ? `${tokens.length} tracked mint${tokens.length === 1 ? "" : "s"} available from this export.`
         : "No tracked mints are available in this export.";
-      trackedMintResults.innerHTML = matches.map((token) => `<li>
+      trackedMintResults.innerHTML = matches.map((token) => `<li class="tracked-mint-row">
         <label class="tracked-mint-choice">
           <input type="checkbox" data-portfolio-mint="${esc(token.tokenAddress)}"${selectedPortfolioMints.has(token.tokenAddress) ? " checked" : ""}>
           <span class="tracked-mint-address">${esc(token.tokenAddress)}</span>
           <strong class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</strong>
         </label>
+        ${copyMintButton(token.tokenAddress)}
       </li>`).join("");
     }
     const counts = portfolio.rollupPortfolio(tokens, selectedPortfolioMints);
@@ -604,7 +784,13 @@
         }).join(" ");
         const baseline = height - 1;
         const areaPath = `${path} L${(data.length < 2 ? width / 2 : width - 2).toFixed(1)},${baseline} L${(data.length < 2 ? width / 2 : 2).toFixed(1)},${baseline} Z`;
-        return `<svg class="terminal-sparkline ${cssClass}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} trend"><defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity=".28"></stop><stop offset="100%" stop-color="currentColor" stop-opacity="0"></stop></linearGradient></defs><path class="terminal-sparkline-area" d="${areaPath}" style="fill:url(#${gradientId})"></path><path d="${path}"></path></svg>`;
+        const hoverPoints = data.map((point, index) => {
+          const x = data.length < 2 ? width / 2 : 2 + index * (width - 4) / (data.length - 1);
+          const y = height - 3 - (point.value - min) * (height - 6) / spread;
+          const delta = index ? point.value - data[index - 1].value : null;
+          return `<circle class="sparkline-hit-target" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" tabindex="0" data-chart-tooltip="${esc(`${point.timestamp} · ${point.value} · delta ${delta === null ? "N/A" : `${delta > 0 ? "+" : ""}${delta}`}`)}"></circle>`;
+        }).join("");
+        return `<svg class="terminal-sparkline ${cssClass}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)} trend"><defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity=".28"></stop><stop offset="100%" stop-color="currentColor" stop-opacity="0"></stop></linearGradient></defs><path class="terminal-sparkline-area" d="${areaPath}" style="fill:url(#${gradientId})"></path><path d="${path}"></path>${hoverPoints}</svg>`;
       }
 
   function renderDistribution(tokens) {
@@ -619,7 +805,7 @@
         let offset = 0;
         const arcs = Object.entries(counts).map(([verdict, count]) => {
           const length = total ? circumference * count / total : 0;
-          const arc = `<circle cx="54" cy="54" r="${radius}" fill="none" stroke="${colors[verdict]}" stroke-width="12" stroke-dasharray="${length.toFixed(2)} ${(circumference - length).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"></circle>`;
+          const arc = `<circle cx="54" cy="54" r="${radius}" fill="none" stroke="${colors[verdict]}" stroke-width="12" stroke-dasharray="${length.toFixed(2)} ${(circumference - length).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" data-chart-tooltip="${esc(`${verdict.replaceAll("_", " ")} · ${count} mint${count === 1 ? "" : "s"} · ${summary?.dataAsOf ?? "timestamp unavailable"} · snapshot delta N/A`)}"></circle>`;
           offset += length;
           return arc;
         }).join("");
@@ -643,7 +829,13 @@
         const radians = angle * Math.PI / 180;
         const x = 90 + 63 * Math.cos(radians);
         const y = 76 + 63 * Math.sin(radians);
-        target.innerHTML = `<svg class="risk-gauge" viewBox="0 0 180 100" role="img" aria-label="${esc(state)} verdict, ${breached} of 3 stored factor breaches"><path class="gauge-track" d="M27 76a63 63 0 0 1 126 0"></path><path class="gauge-value" d="M27 76a63 63 0 0 1 126 0" pathLength="100" stroke="${colors[state]}" stroke-dasharray="${(breached / 3 * 100).toFixed(2)} 100"></path><line x1="90" y1="76" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="gauge-needle"></line><circle cx="90" cy="76" r="5" class="gauge-hub"></circle><text x="90" y="43" class="gauge-state">${esc(state)}</text></svg><span class="gauge-count">${breached}/3 FACTORS BREACHED</span>`;
+        const gaugeDetails = [
+          `Holders 24h ${signed(token.factors.holderTrend.change24hPct)} / 72h ${signed(token.factors.holderTrend.change72hPct)}`,
+          `Top-10 ${signed(token.factors.concentrationDrift.changeTop10PctPoints, " pp")}`,
+          `Liquidity ${signed(token.factors.liquidityDecay.changeReservePct)}`,
+          `evaluated ${token.evaluatedAt ?? "timestamp unavailable"}`,
+        ].join(" · ");
+        target.innerHTML = `<svg class="risk-gauge" viewBox="0 0 180 100" role="img" aria-label="${esc(state)} verdict, ${breached} of 3 stored factor breaches" data-chart-tooltip="${esc(gaugeDetails)}"><path class="gauge-track" d="M27 76a63 63 0 0 1 126 0"></path><path class="gauge-value" d="M27 76a63 63 0 0 1 126 0" pathLength="100" stroke="${colors[state]}" stroke-dasharray="${(breached / 3 * 100).toFixed(2)} 100"></path><line x1="90" y1="76" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="gauge-needle"></line><circle cx="90" cy="76" r="5" class="gauge-hub"></circle><text x="90" y="43" class="gauge-state">${esc(state)}</text></svg><span class="gauge-count">${breached}/3 FACTORS BREACHED</span>`;
       }
 
   function renderSelectedOverview(token) {
@@ -660,7 +852,7 @@
         const coverage = token.coverageHours ?? {};
         const coverageValue = Math.max(coverage.holderTrend ?? 0, coverage.concentrationDrift ?? 0, coverage.liquidityDecay ?? 0);
         target.innerHTML = `<dl class="overview-list">
-          <dt>Token Symbol / Mint</dt><dd>Symbol not present in snapshot <span class="mono">${esc(token.tokenAddress)}</span></dd>
+          <dt>Token Symbol / Mint</dt><dd>Symbol not present in snapshot <span class="mono">${esc(token.tokenAddress)}</span>${copyMintButton(token.tokenAddress)}</dd>
           <dt>Pinned Pool</dt><dd class="mono">${esc(poolReference?.parsedValue ?? "Unavailable")}</dd>
           <dt>Coverage Window</dt><dd>${coverageValue ? `${coverageValue.toFixed(1)}h maximum comparable history` : "Unavailable"}</dd>
           <dt>Time Tracked</dt><dd>${elapsedHours === null ? "Unavailable" : `${elapsedHours.toFixed(1)}h from stored tracking start`}</dd>
@@ -733,7 +925,7 @@
           const holder = token.factors.holderTrend;
           const liquidity = token.factors.liquidityDecay;
           const selectedClass = token.tokenAddress === selected?.tokenAddress ? " selected" : "";
-          return `<tr class="watchlist-row${selectedClass}" data-watch-mint="${esc(token.tokenAddress)}"><td>${esc(token.tokenAddress.slice(0, 6))}…${esc(token.tokenAddress.slice(-4))}</td><td class="mono">${esc(token.tokenAddress)}</td><td>${esc(holder.status === "AVAILABLE" ? signed(holder.change24hPct) : "N/A")}</td><td>${esc(liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct) : "N/A")}</td><td><span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span><div class="trend-pair">${terminalSparkline(token.series.holders, "Holder history", "holder-trend")}${terminalSparkline(token.series.liquidity, "Pool reserve history", "pool-trend")}</div></td></tr>`;
+          return `<tr class="watchlist-row${selectedClass}" data-watch-mint="${esc(token.tokenAddress)}" data-watch-symbol="${esc(token.symbol ?? "")}"><td>${esc(token.tokenAddress.slice(0, 6))}…${esc(token.tokenAddress.slice(-4))}</td><td class="mono">${esc(token.tokenAddress)} ${copyMintButton(token.tokenAddress)}</td><td>${esc(holder.status === "AVAILABLE" ? signed(holder.change24hPct) : "N/A")}</td><td>${esc(liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct) : "N/A")}</td><td><span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span><div class="trend-pair">${terminalSparkline(token.series.holders, "Holder history", "holder-trend")}${terminalSparkline(token.series.liquidity, "Pool reserve history", "pool-trend")}</div></td></tr>`;
         }).join("");
         document.querySelector("#compact-watchlist").innerHTML = tokens.length
           ? `<div class="table-scroll"><table class="watch-table"><thead><tr><th>Token / Mint</th><th>24h Holders</th><th>Pool Liquidity</th><th>Verdict · Trends</th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -788,11 +980,11 @@
   }
 
   function updateActiveNavigation() {
-    const targetIds = ["dashboard", "watchlist", "agent-report", "dry-run-gate"];
+    const targetIds = ["dashboard", "watchlist", "agent-report", "dry-run-gate", "replay-title", "incident-history"];
     const scrollPosition = window.scrollY + Math.min(window.innerHeight * .3, 220);
     const current = targetIds
       .map((id) => document.getElementById(id))
-      .filter(Boolean)
+      .filter((element) => element && !element.closest("[hidden]"))
       .map((element) => ({ id: element.id, top: element.getBoundingClientRect().top + window.scrollY }))
       .filter((item) => item.top <= scrollPosition)
       .sort((left, right) => right.top - left.top)[0];
@@ -852,12 +1044,44 @@
     </div>`;
   }
 
-  function factorBars(factors) {
-    return `<div class="replay-factor-grid">${[
-      replayFactor("Holders · 72h", factors.holderTrend.change72hPct, factors.holderTrend.thresholds.change72hPct, factors.holderTrend.evidence, factors.holderTrend.status, factors.holderTrend.breached),
-      replayFactor("Concentration", factors.concentrationDrift.changeTop10PctPoints, factors.concentrationDrift.thresholdPctPoints, factors.concentrationDrift.evidence, factors.concentrationDrift.status, factors.concentrationDrift.breached),
-      replayFactor("Liquidity", factors.liquidityDecay.changeReservePct, factors.liquidityDecay.thresholdPct, factors.liquidityDecay.evidence, factors.liquidityDecay.status, factors.liquidityDecay.breached),
-    ].join("")}</div>`;
+  function replayMetricTabs(selectedKey, scope) {
+    return `<div class="replay-metric-tabs" role="tablist" aria-label="${scope} replay metric">${
+      [
+        ["holderTrend", "Holders"],
+        ["concentrationDrift", "Concentration"],
+        ["liquidityDecay", "Liquidity"],
+      ].map(([key, label]) => `<button type="button" role="tab" data-replay-metric="${key}" data-replay-scope="${scope}" aria-selected="${selectedKey === key}" class="${selectedKey === key ? "active" : ""}">${label}</button>`).join("")
+    }</div>`;
+  }
+
+  function factorBars(factors, selectedKey) {
+    const factor = {
+      holderTrend: {
+        label: "Holders · 72h",
+        value: factors.holderTrend.change72hPct,
+        threshold: factors.holderTrend.thresholds.change72hPct,
+        evidence: factors.holderTrend.evidence,
+        status: factors.holderTrend.status,
+        breached: factors.holderTrend.breached,
+      },
+      concentrationDrift: {
+        label: "Top-10 concentration",
+        value: factors.concentrationDrift.changeTop10PctPoints,
+        threshold: factors.concentrationDrift.thresholdPctPoints,
+        evidence: factors.concentrationDrift.evidence,
+        status: factors.concentrationDrift.status,
+        breached: factors.concentrationDrift.breached,
+      },
+      liquidityDecay: {
+        label: "Pinned-pool liquidity",
+        value: factors.liquidityDecay.changeReservePct,
+        threshold: factors.liquidityDecay.thresholdPct,
+        evidence: factors.liquidityDecay.evidence,
+        status: factors.liquidityDecay.status,
+        breached: factors.liquidityDecay.breached,
+      },
+    }[selectedKey];
+    return `<div class="replay-factor-grid">${replayFactor(factor.label, factor.value, factor.threshold, factor.evidence, factor.status, factor.breached)}</div>`;
   }
 
   function replaySeries(scenario) {
@@ -1009,7 +1233,15 @@
       const holder = point.factors.holderTrend;
       const concentration = point.factors.concentrationDrift;
       const liquidity = point.factors.liquidityDecay;
-      tooltip.textContent = `${point.timestamp} | Holders 72h ${holder.status === "AVAILABLE" ? signed(holder.change72hPct, "%") : "not comparable"} | Concentration ${concentration.status === "AVAILABLE" ? signed(concentration.changeTop10PctPoints, " pp") : "not comparable"} | Liquidity ${liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct, "%") : "not comparable"}`;
+      const previous = timeline[Math.max(0, index - 1)];
+      const deltaText = (key, valueKey, unit) => {
+        const prior = previous?.factors[key];
+        const value = point.factors[key];
+        return value.status === "AVAILABLE" && prior?.status === "AVAILABLE"
+          ? signed(value[valueKey] - prior[valueKey], unit)
+          : "N/A";
+      };
+      tooltip.textContent = `${point.timestamp} | Holders 72h ${holder.status === "AVAILABLE" ? signed(holder.change72hPct, "%") : "not comparable"} (Δ ${deltaText("holderTrend", "change72hPct", "%")}) | Concentration ${concentration.status === "AVAILABLE" ? signed(concentration.changeTop10PctPoints, " pp") : "not comparable"} (Δ ${deltaText("concentrationDrift", "changeTop10PctPoints", " pp")}) | Liquidity ${liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct, "%") : "not comparable"} (Δ ${deltaText("liquidityDecay", "changeReservePct", "%")})`;
       tooltip.hidden = false;
       const chartRect = replayChart.getBoundingClientRect();
       tooltip.style.left = `${Math.max(8, Math.min(chartRect.width - 218, event.clientX - chartRect.left + 10))}px`;
@@ -1056,6 +1288,14 @@
     if (executorMode !== "synthetic-replay") return;
     gateTraceSummary.textContent = "Dry-run gate trace (SYNTHETIC) – tap to expand";
     const gates = syntheticGateResults(event);
+    executorGateCounts.textContent =
+      `${gates.filter((gate) => gate.passed).length} pass · ${gates.filter((gate) => !gate.passed).length} blocked`;
+    executorModePill.textContent = gates.some((gate) => !gate.passed)
+      ? "VERDICT: EXECUTION BLOCKED"
+      : "LIVE SIMULATION · NO TX SENT";
+    executorModePill.className = gates.some((gate) => !gate.passed)
+      ? "badge exit"
+      : "badge live-snapshot";
     const timestamp = event?.timestamp ?? "synthetic timeline unavailable";
     const failures = gates.filter((gate) => !gate.passed && !gate.locked).map((gate) => gate.label);
     const banner = failures.length
@@ -1107,6 +1347,7 @@
 
     if (!previews.length) {
       executorModePill.textContent = "LIVE PREVIEW UNAVAILABLE · LIVE LOCKED";
+      executorGateCounts.textContent = "0 pass · 0 blocked";
       executorPreviewCopy.textContent = "Live previews unavailable until the next poll export.";
       gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
       dryRunLog.textContent = "No gate trace available for this mint; run simulate-live";
@@ -1117,6 +1358,7 @@
       "Dry-run: builds an unsigned Jupiter Swap V2 exit and runs Solana RPC simulateTransaction against a public holder wallet. This watchlist simulation does not add the compact SHA-256 evidence Memo. Live sends stay locked.";
     if (!preview) {
       executorModePill.textContent = "LIVE PREVIEW UNAVAILABLE · LIVE LOCKED";
+      executorGateCounts.textContent = "0 pass · 0 blocked";
       gateTarget.innerHTML = '<li class="empty-state">Live previews unavailable until the next poll export</li>';
       dryRunLog.textContent = "LIVE SNAPSHOT · Live previews unavailable until the next poll export.";
       return;
@@ -1128,13 +1370,17 @@
     executorModePill.textContent = !simulation
       ? "LIVE PREVIEW UNAVAILABLE · LIVE LOCKED"
       : simulation.verdict === "FAIL"
-        ? "EXECUTION BLOCKED"
-        : "RPC SIMULATED · LIVE LOCKED";
+        ? "VERDICT: EXECUTION BLOCKED"
+        : "LIVE SIMULATION · NO TX SENT";
     executorModePill.className = simulation?.verdict === "FAIL"
       ? "badge exit"
       : simulation?.verdict === "PASS" ? "badge safe" : "badge live-snapshot";
     const displayAddress = `${address.slice(0, 4)}…${address.slice(-4)}`;
     const traceLines = liveGateTraceLines(preview);
+    const storedGates = Array.isArray(preview.simulation?.gateResults)
+      ? preview.simulation.gateResults
+      : Array.isArray(preview.gateResults) ? preview.gateResults : [];
+    executorGateCounts.textContent = `${storedGates.filter((gate) => gate.passed).length} pass · ${storedGates.filter((gate) => !gate.passed).length} blocked`;
     const content = simulation
       ? `<p>Simulation: <strong>${esc(simulation.simulationVerdict)}</strong> · Live-send status: <strong>${esc(simulation.liveSendStatus)}</strong></p>
         <p>Simulation timestamp: <time datetime="${esc(simulation.timestamp)}">${esc(simulation.timestamp)}</time> · ${esc(formatSimulationAge(simulation.ageMinutes))}</p>
@@ -1241,7 +1487,8 @@
       <p class="replay-date mono">Timeline point: ${esc(event.timestamp)} · ${index + 1} of ${scenario.timeline.length}</p>
       ${scenario.id === "price-crash" && !exitEvent ? '<p class="no-exit-callout">NO EXIT — price crash alone does not trigger a structural exit.</p>' : ""}
       <div class="judge-replay-brief"><strong>Deterministic replay conclusion · ${esc(event.verdict)}</strong><p>${esc(replayConclusion)}</p><p><strong>SYNTHETIC MOCK ONLY:</strong> Transaction simulation available. No transaction signed or sent.</p><p class="judge-synthetic-note">This replay uses synthetic gate data; it does not perform an RPC transaction simulation or sign/send a transaction.</p></div>
-      ${factorBars(event.factors)}
+      ${replayMetricTabs(activeReplayMetric, "synthetic")}
+      ${factorBars(event.factors, activeReplayMetric)}
       ${engineLog(event.timestamp, event.factors, event.verdict, {}, true)}`;
     timelineTarget.innerHTML = scenario.timeline.map((point, position) => {
       const badge = point.verdict === "EXIT"
@@ -1287,6 +1534,239 @@
     openSyntheticPayload(scenario, event);
   }
 
+  function incidentTimeline(incident) {
+    const observations = (incident.archivedSeries ?? []).slice().sort((left, right) =>
+      Date.parse(left.timestamp) - Date.parse(right.timestamp) ||
+      Date.parse(left.recordedAt) - Date.parse(right.recordedAt) ||
+      left.observationId.localeCompare(right.observationId)
+    );
+    const timestamps = [...new Set([
+      ...observations.map((observation) => observation.timestamp),
+      incident.detectedAt,
+      incident.confirmedAt,
+      incident.resolvedAt,
+    ].filter(Boolean))].sort((left, right) => Date.parse(left) - Date.parse(right));
+    const latestByMetric = new Map();
+    let observationIndex = 0;
+    return timestamps.map((timestamp) => {
+      while (observationIndex < observations.length &&
+        Date.parse(observations[observationIndex].timestamp) <= Date.parse(timestamp)) {
+        const observation = observations[observationIndex];
+        latestByMetric.set(observation.metric, observation);
+        observationIndex += 1;
+      }
+      return {
+        timestamp,
+        holderCount: latestByMetric.get("holderCount") ?? null,
+        top10Pct: latestByMetric.get("top10Pct") ?? null,
+        reserveUsd: latestByMetric.get("reserveUsd") ?? null,
+      };
+    });
+  }
+
+  function incidentLifecycleAt(incident, timestamp) {
+    const time = Date.parse(timestamp);
+    if (incident.resolvedAt && time >= Date.parse(incident.resolvedAt)) return "RECOVERED";
+    if (incident.confirmedAt && time >= Date.parse(incident.confirmedAt)) return "CONFIRMED";
+    if (time >= Date.parse(incident.detectedAt)) return "DETECTED";
+    return "PRE-INCIDENT";
+  }
+
+  const incidentMetricConfig = {
+    holderTrend: {
+      key: "holderCount",
+      label: "Holder count",
+      unit: "holders",
+      display: (value) => new Intl.NumberFormat().format(value),
+      threshold: (incident) => `24h ${incident.thresholdsAtDetection.holderDecline24hPct}% · 72h ${incident.thresholdsAtDetection.holderDecline72hPct}% decline`,
+    },
+    concentrationDrift: {
+      key: "top10Pct",
+      label: "Top-10 concentration",
+      unit: "%",
+      display: (value) => `${value.toFixed(2)}%`,
+      threshold: (incident) => `+${incident.thresholdsAtDetection.concentrationIncreasePctPoints} percentage points`,
+    },
+    liquidityDecay: {
+      key: "reserveUsd",
+      label: "Pinned-pool reserve",
+      unit: "USD",
+      display: (value) => `$${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)}`,
+      threshold: (incident) => `${incident.thresholdsAtDetection.liquidityDecayPct}% reserve decay`,
+    },
+  };
+
+  function renderIncidentChart(incident, points, selectedIndex, metricKey) {
+    const config = incidentMetricConfig[metricKey];
+    const values = points.map((point) => point[config.key]?.value ?? null);
+    const finite = values.filter(Number.isFinite);
+    if (!finite.length) {
+      incidentReplayChart.innerHTML = '<p class="empty-state">No archived observations are available for this metric.</p>';
+      return;
+    }
+    const width = 620;
+    const height = 190;
+    const padding = { left: 18, right: 18, top: 20, bottom: 30 };
+    const min = Math.min(...finite);
+    const max = Math.max(...finite);
+    const spread = max - min || Math.max(Math.abs(max) * .04, 1);
+    const low = min - spread * .12;
+    const high = max + spread * .12;
+    const x = (index) => padding.left + (points.length <= 1
+      ? (width - padding.left - padding.right) / 2
+      : index * (width - padding.left - padding.right) / (points.length - 1));
+    const y = (value) => height - padding.bottom - (value - low) *
+      (height - padding.top - padding.bottom) / (high - low);
+    const samples = values.flatMap((value, index) => Number.isFinite(value)
+      ? [{ value, index, x: x(index), y: y(value) }]
+      : []);
+    const path = samples.map((sample, index) =>
+      `${index === 0 ? "M" : "L"}${sample.x.toFixed(2)},${sample.y.toFixed(2)}`
+    ).join(" ");
+    const selected = samples.find((sample) => sample.index === selectedIndex);
+    const dots = samples.map((sample) => `<circle class="incident-hit-target" cx="${sample.x.toFixed(2)}" cy="${sample.y.toFixed(2)}" r="8" data-incident-point="${sample.index}" tabindex="0" role="button" aria-label="${esc(points[sample.index].timestamp)} ${esc(config.display(sample.value))}"></circle><circle class="incident-series-point${sample.index === selectedIndex ? " selected" : ""}" cx="${sample.x.toFixed(2)}" cy="${sample.y.toFixed(2)}" r="${sample.index === selectedIndex ? "5" : "3"}"></circle>`).join("");
+    const first = finite[0];
+    const selectedObservation = points[selectedIndex]?.[config.key];
+    const selectedDelta = Number.isFinite(selectedObservation?.value)
+      ? selectedObservation.value - first
+      : null;
+    const formattedDelta = selectedDelta === null
+      ? "N/A"
+      : `${selectedDelta > 0 ? "+" : selectedDelta < 0 ? "-" : ""}${config.display(Math.abs(selectedDelta))}`;
+    incidentReplayChart.innerHTML = `<svg class="incident-series-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(config.label)} archived history">
+      <line class="incident-chart-grid" x1="${padding.left}" x2="${width - padding.right}" y1="${height - padding.bottom}" y2="${height - padding.bottom}"></line>
+      <path class="incident-series-line" d="${path}"></path>
+      ${selected ? `<line class="incident-chart-marker" x1="${selected.x}" x2="${selected.x}" y1="${padding.top}" y2="${height - padding.bottom}"></line>` : ""}
+      ${dots}
+      <text class="incident-axis-label" x="${padding.left}" y="${height - 7}">${esc(new Date(points[0].timestamp).toLocaleDateString())}</text>
+      <text class="incident-axis-label" x="${width - padding.right}" y="${height - 7}" text-anchor="end">${esc(new Date(points.at(-1).timestamp).toLocaleDateString())}</text>
+    </svg>
+    <div class="incident-metric-readout">
+      <strong>${esc(selectedObservation ? config.display(selectedObservation.value) : "N/A")}</strong>
+      <span>${esc(config.label)} · change from first archived sample ${esc(formattedDelta)}</span>
+      <time datetime="${esc(points[selectedIndex].timestamp)}">${esc(formatIncidentTime(points[selectedIndex].timestamp))}</time>
+      ${selectedObservation ? evidenceButton(selectedObservation.evidenceRefs.map((reference) => ({
+        metric: config.label,
+        parsedValue: selectedObservation.value,
+        endpoint: reference.endpoint,
+        params: reference.params,
+        timestamp: reference.timestamp,
+        derivation: `Archived ${config.unit} observation · ${selectedObservation.observationId}`,
+      })), "Evidence trace") : ""}
+    </div>`;
+    incidentReplayChart.querySelectorAll("[data-incident-point]").forEach((target) => {
+      target.addEventListener("click", () => {
+        incidentReplaySlider.value = target.dataset.incidentPoint;
+        incidentReplayPosition = Number(target.dataset.incidentPoint);
+        renderIncidentReplay();
+      });
+      target.addEventListener("pointerenter", () => showIncidentChartTooltip(target, points, config));
+      target.addEventListener("focus", () => showIncidentChartTooltip(target, points, config));
+    });
+  }
+
+  function showIncidentChartTooltip(target, points, config) {
+    const pointIndex = Number(target.dataset.incidentPoint);
+    const point = points[pointIndex];
+    const observation = point?.[config.key];
+    if (!point || !observation) return;
+    const previous = points.slice(0, pointIndex).reverse()
+      .map((item) => item[config.key])
+      .find((item) => Number.isFinite(item?.value));
+    const delta = previous ? observation.value - previous.value : null;
+    const deltaLabel = delta === null
+      ? "N/A"
+      : `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${config.display(Math.abs(delta))}`;
+    chartTooltip.innerHTML = `<strong>${esc(config.display(observation.value))}</strong><span>${esc(point.timestamp)}</span><span>${esc(config.label)} · Δ ${esc(deltaLabel)}</span>`;
+    chartTooltip.hidden = false;
+    const bounds = target.getBoundingClientRect();
+    chartTooltip.style.left = `${Math.max(8, Math.min(window.innerWidth - 230, bounds.left + bounds.width / 2))}px`;
+    chartTooltip.style.top = `${Math.max(8, bounds.top - 70)}px`;
+  }
+
+  function renderIncidentReplay() {
+    const incident = incidentRecords().find((item) => item.incidentId === selectedIncidentId);
+    if (!incident) return;
+    const points = incidentTimeline(incident);
+    if (!points.length) return;
+    incidentReplayPanel.hidden = false;
+    incidentReplayPosition = Math.max(0, Math.min(incidentReplayPosition, points.length - 1));
+    incidentReplaySlider.max = String(points.length - 1);
+    incidentReplaySlider.value = String(incidentReplayPosition);
+    const point = points[incidentReplayPosition];
+    const status = incidentLifecycleAt(incident, point.timestamp);
+    incidentReplayStatus.textContent = status;
+    incidentReplayStatus.className = `badge${status === "PRE-INCIDENT" ? "" : ` ${incidentStatusClass(status)}`}`;
+    document.querySelector("#incident-scrubber-position").textContent =
+      `${incidentReplayPosition + 1} / ${points.length} · ${formatIncidentTime(point.timestamp)}`;
+    incidentReplaySummary.innerHTML = `<strong>${esc(incident.symbol || incident.tokenMint)}</strong> · Detected ${esc(formatIncidentTime(incident.detectedAt))} · Original EXIT ${esc(incident.confirmedAt ? formatIncidentTime(incident.confirmedAt) : "not confirmed")} · ${esc(Date.parse(point.timestamp) < Date.parse(incident.detectedAt) ? "Before detection" : `Replay state ${status}`)}.`;
+    incidentReplayMetrics.innerHTML = `${replayMetricTabs(activeReplayMetric, "incident")}
+      <p class="incident-threshold-note">Threshold at detection: ${esc(incidentMetricConfig[activeReplayMetric].threshold(incident))}. This replay shows archived observations only; it does not recalculate the verdict.</p>`;
+    renderIncidentChart(incident, points, incidentReplayPosition, activeReplayMetric);
+  }
+
+  function selectIncidentForReplay(incidentId) {
+    const incident = archivedIncidents().find((item) => item.incidentId === incidentId);
+    if (!incident) return;
+    selectedIncidentId = incidentId;
+    const points = incidentTimeline(incident);
+    const detectionIndex = points.findIndex((point) =>
+      Date.parse(point.timestamp) >= Date.parse(incident.detectedAt)
+    );
+    incidentReplayPosition = detectionIndex < 0 ? points.length - 1 : detectionIndex;
+    incidentReplayPanel.hidden = false;
+    setViewMode("incident-replay");
+    renderIncidentReplay();
+    incidentReplayPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function showTooltip(target, content, event) {
+    chartTooltip.textContent = content;
+    chartTooltip.hidden = false;
+    const bounds = target.getBoundingClientRect();
+    const left = event?.clientX ?? bounds.left + bounds.width / 2;
+    const top = event?.clientY ?? bounds.top;
+    chartTooltip.style.left = `${Math.max(8, Math.min(window.innerWidth - 340, left + 10))}px`;
+    chartTooltip.style.top = `${Math.max(8, top - 62)}px`;
+  }
+
+  function showEvidencePreview(button, event) {
+    const items = evidenceSets[Number(button.dataset.evidenceIndex)] ?? [];
+    const panel = button.closest(".metric-panel, .incident-replay-panel");
+    const caption = panel?.querySelector(".series-caption")?.textContent?.trim() ?? "Coverage not stated";
+    const threshold = panel?.querySelector(".metric-subline, .incident-threshold-note")?.textContent?.trim() ?? "Configured threshold shown in incident details";
+    showTooltip(button, `${items.length} evidence reference(s) · ${caption} · ${threshold}`, event);
+  }
+
+  document.addEventListener("pointerover", (event) => {
+    const evidence = event.target.closest("[data-evidence-index]");
+    if (evidence) {
+      showEvidencePreview(evidence, event);
+      return;
+    }
+    const chartTarget = event.target.closest("[data-chart-tooltip]");
+    if (chartTarget) showTooltip(chartTarget, chartTarget.dataset.chartTooltip, event);
+  });
+  document.addEventListener("focusin", (event) => {
+    const evidence = event.target.closest("[data-evidence-index]");
+    if (evidence) {
+      showEvidencePreview(evidence);
+      return;
+    }
+    const chartTarget = event.target.closest("[data-chart-tooltip]");
+    if (chartTarget) showTooltip(chartTarget, chartTarget.dataset.chartTooltip);
+  });
+  document.addEventListener("pointerout", (event) => {
+    if (event.target.closest("[data-evidence-index], [data-chart-tooltip], [data-incident-point]")) {
+      chartTooltip.hidden = true;
+    }
+  });
+  document.addEventListener("focusout", (event) => {
+    if (event.target.closest("[data-evidence-index], [data-chart-tooltip], [data-incident-point]")) {
+      chartTooltip.hidden = true;
+    }
+  });
+
   liveTarget.addEventListener("click", (event) => {
     const inspectButton = event.target.closest("[data-inspect-mint]");
     if (inspectButton) {
@@ -1296,10 +1776,18 @@
       document.querySelector("#executor-title").scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
-    const button = event.target.closest("[data-evidence-index]");
-    if (button) openEvidence(Number(button.dataset.evidenceIndex));
   });
   document.addEventListener("click", (event) => {
+    const copyButton = event.target.closest("[data-copy-mint]");
+    if (copyButton) {
+      void copyMint(copyButton);
+      return;
+    }
+    const traceButton = event.target.closest("[data-evidence-index]");
+    if (traceButton) {
+      openEvidence(Number(traceButton.dataset.evidenceIndex));
+      return;
+    }
     const logButton = event.target.closest("[data-engine-log]");
     if (logButton) {
       const log = engineLogSets[Number(logButton.dataset.engineLog)];
@@ -1323,6 +1811,17 @@
       renderLiveExecutorPreview();
       renderTerminalDashboard();
     }
+    const incidentButton = event.target.closest("[data-replay-incident]");
+    if (incidentButton) {
+      selectIncidentForReplay(incidentButton.dataset.replayIncident);
+      return;
+    }
+    const metricTab = event.target.closest("[data-replay-metric]");
+    if (metricTab) {
+      activeReplayMetric = metricTab.dataset.replayMetric;
+      if (metricTab.dataset.replayScope === "incident") renderIncidentReplay();
+      else renderReplay();
+    }
   });
   replayTarget.addEventListener("click", (event) => {
     const exitBadge = event.target.closest("[data-exit-position]");
@@ -1330,8 +1829,6 @@
       showExitEvidence(Number(exitBadge.dataset.exitPosition));
       return;
     }
-    const button = event.target.closest("[data-evidence-index]");
-    if (button) openEvidence(Number(button.dataset.evidenceIndex));
   });
   timelineTarget.addEventListener("click", (event) => {
     const exitBadge = event.target.closest("[data-exit-position]");
@@ -1361,8 +1858,6 @@
       }
       return;
     }
-    const button = event.target.closest("[data-evidence-index]");
-    if (button) openEvidence(Number(button.dataset.evidenceIndex));
   });
   evidenceClose.addEventListener("click", () => evidenceDrawer.close());
   evidenceDrawer.addEventListener("click", (event) => {
@@ -1377,6 +1872,8 @@
       event.preventDefault();
       const target = document.querySelector(link.getAttribute("href"));
       if (!target) return;
+      if (target.id === "incident-history") setViewMode("incident-replay");
+      if (target.id === "replay-title") setViewMode("synthetic-replay");
       setActiveNavigation(target.id);
       target.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -1409,16 +1906,49 @@
   previewModeButtons.forEach((button) => {
     button.addEventListener("click", () => setExecutorMode(button.dataset.previewMode));
   });
+  viewModeButtons.forEach((button) => {
+    button.addEventListener("click", () => setViewMode(button.dataset.viewMode));
+  });
+  incidentReplaySlider.addEventListener("input", () => {
+    incidentReplayPosition = Number(incidentReplaySlider.value);
+    renderIncidentReplay();
+  });
+  executorAccordion.addEventListener("toggle", () => {
+    executorBackdrop.hidden = !executorAccordion.open;
+    document.body.classList.toggle("gate-drawer-open", executorAccordion.open);
+  });
+  executorBackdrop.addEventListener("click", () => {
+    executorAccordion.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && executorAccordion.open) {
+      executorAccordion.open = false;
+    }
+  });
   executorMintSelect.addEventListener("change", () => {
     renderLiveExecutorPreview();
     renderTerminalDashboard();
   });
   terminalSearch.addEventListener("input", () => {
     const query = terminalSearch.value.trim().toLocaleLowerCase();
+    terminalSearchClear.hidden = !query;
     liveTarget.querySelectorAll(".token-card").forEach((card) => {
-      const address = card.querySelector(".mint")?.textContent?.toLocaleLowerCase() ?? "";
-      card.hidden = Boolean(query) && !address.includes(query);
+      const mint = card.dataset.searchMint?.toLocaleLowerCase() ?? "";
+      const symbol = card.dataset.searchSymbol?.toLocaleLowerCase() ?? "";
+      card.hidden = Boolean(query) && !mint.includes(query) && !symbol.includes(query);
     });
+    document.querySelectorAll(".watchlist-row").forEach((row) => {
+      const mint = row.dataset.watchMint?.toLocaleLowerCase() ?? "";
+      const symbol = row.dataset.watchSymbol?.toLocaleLowerCase() ?? "";
+      row.hidden = Boolean(query) && !mint.includes(query) && !symbol.includes(query);
+    });
+    trackedMintSearch.value = terminalSearch.value;
+    renderPortfolio();
+  });
+  terminalSearchClear.addEventListener("click", () => {
+    terminalSearch.value = "";
+    terminalSearch.dispatchEvent(new window.Event("input", { bubbles: true }));
+    terminalSearch.focus();
   });
   document.querySelector("#wallet-connect").addEventListener("click", async (event) => {
     const provider = window.phantom?.solana ?? window.solflare ?? window.solana;
@@ -1441,7 +1971,16 @@
       setWalletStatus(`Wallet connection failed: ${error instanceof Error ? error.message : "provider error"}`);
     }
   });
-  trackedMintSearch.addEventListener("input", renderPortfolio);
+  trackedMintSearch.addEventListener("input", () => {
+    document.querySelector("#tracked-mint-search-clear").hidden = !trackedMintSearch.value.trim();
+    renderPortfolio();
+  });
+  document.querySelector("#tracked-mint-search-clear").addEventListener("click", () => {
+    trackedMintSearch.value = "";
+    terminalSearch.value = "";
+    terminalSearch.dispatchEvent(new window.Event("input", { bubbles: true }));
+    trackedMintSearch.focus();
+  });
   trackedMintResults.addEventListener("change", (event) => {
     const checkbox = event.target.closest("[data-portfolio-mint]");
     if (!checkbox) return;
@@ -1477,10 +2016,12 @@
 
   renderLive();
   renderPortfolio();
+  renderIncidentLedger();
   initializeExecutorPreview();
   setExecutorMode("live-watchlist");
   renderTerminalDashboard();
   renderReplay();
+  setViewMode("live-watchlist");
   updateActiveNavigation();
   refreshAge();
   setInterval(refreshAge, 60_000);
