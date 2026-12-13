@@ -91,7 +91,7 @@ describe("evidence narrative generation", () => {
     expect(second.output.entries).toHaveLength(1);
   });
 
-  it("limits the run to six calls and prioritizes EXIT, WATCH, then newly changed mints", async () => {
+  it("prioritizes all EXIT mints before WATCH and SAFE within the six-call cap", async () => {
     const seenVerdicts: string[] = [];
     let calls = 0;
     const fetchImpl: typeof fetch = async (_input, init) => {
@@ -109,15 +109,17 @@ describe("evidence narrative generation", () => {
       token(6, "EXIT"),
       token(7, "SAFE"),
       token(8, "INSUFFICIENT_DATA"),
+      token(9, "EXIT"),
     ];
     const result = await generateNarratives(options(mints, fetchImpl));
 
     expect(result.modelCalls).toBe(6);
     expect(calls).toBe(6);
-    expect(seenVerdicts.slice(0, 2)).toEqual(["EXIT", "EXIT"]);
-    expect(seenVerdicts.slice(2, 4)).toEqual(["WATCH", "WATCH"]);
+    expect(seenVerdicts.slice(0, 3)).toEqual(["EXIT", "EXIT", "EXIT"]);
+    expect(seenVerdicts.slice(3, 5)).toEqual(["WATCH", "WATCH"]);
+    expect(seenVerdicts[5]).toBe("SAFE");
     expect(result.output.entries).toHaveLength(6);
-    expect(result.output.fallbacks).toHaveLength(2);
+    expect(result.output.fallbacks).toHaveLength(3);
   });
 
   it("does not call the model when disabled or when the key is missing", async () => {
