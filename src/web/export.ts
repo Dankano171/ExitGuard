@@ -855,19 +855,19 @@ function watchlistCounts(
   lastPoll: LastPollStatus,
 ): WatchlistCounts {
   const tracked = tokens.length;
+  const warming = tokens.filter((token) =>
+    token.verdict === "INSUFFICIENT_DATA"
+  ).length;
+  const scored = tracked - warming;
   const hasPerMintResults = tokens.every((token) =>
     Number.isSafeInteger(token.pollErrorCount) && (token.pollErrorCount ?? -1) >= 0
   );
   if (hasPerMintResults) {
-    const successfulTokens = tokens.filter((token) => token.pollErrorCount === 0);
-    const warming = successfulTokens.filter((token) =>
-      token.verdict === "INSUFFICIENT_DATA"
-    ).length;
     return {
       tracked,
-      scored: successfulTokens.length - warming,
+      scored,
       warming,
-      errored: tracked - successfulTokens.length,
+      errored: tokens.filter((token) => (token.pollErrorCount ?? 0) > 0).length,
     };
   }
 
@@ -875,13 +875,9 @@ function watchlistCounts(
   const errored = lastPoll.status === "success"
     ? 0
     : Math.min(tracked, errorsMatch ? Number(errorsMatch[1]) : 0);
-  const warmingFromVerdicts = tokens.filter((token) =>
-    token.verdict === "INSUFFICIENT_DATA"
-  ).length;
-  const warming = Math.max(0, Math.min(warmingFromVerdicts - errored, tracked - errored));
   return {
     tracked,
-    scored: tracked - errored - warming,
+    scored,
     warming,
     errored,
   };
