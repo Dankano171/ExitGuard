@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoinGeckoClient } from "../src/coingecko/client.js";
-import { formatPollOnceLine, runPollOnce } from "../src/poller/poll-once.js";
+import {
+  fairPerMintRequestBudget,
+  formatPollOnceLine,
+  runPollOnce,
+} from "../src/poller/poll-once.js";
 import { parseRiskPolicy } from "../src/risk/policy.js";
 import { PollerStateStore } from "../src/poller/state-store.js";
 import { SnapshotStore } from "../src/store/snapshot-store.js";
@@ -77,6 +81,16 @@ function createClient(
 }
 
 describe("runPollOnce", () => {
+  it("allocates remaining requests evenly across all mints still to be polled", () => {
+    expect(fairPerMintRequestBudget(100, 17)).toBe(5);
+    expect(fairPerMintRequestBudget(95, 16)).toBe(5);
+    expect(fairPerMintRequestBudget(8, 3)).toBe(2);
+    expect(fairPerMintRequestBudget(8, 0)).toBe(0);
+    expect(() => fairPerMintRequestBudget(-1, 3)).toThrow(
+      "Fair polling budget inputs must be non-negative integers",
+    );
+  });
+
   it("runs one cycle, fetches the required data, and returns without polling again", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-poll-once-"));
     const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
@@ -134,6 +148,31 @@ describe("runPollOnce", () => {
     expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(0);
   });
 
+  it("skips null-reserve pools and pins the highest-reserve usable pool", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-poll-null-reserve-"));
+    const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
+    const stateStore = new PollerStateStore(join(directory, "poller-state.json"));
+    const { client } = createClient("secret-poll-key", false, {
+      data: [
+        { attributes: { address: "missing-reserve", reserve_in_usd: null } },
+        { attributes: { address: "usable-pool", reserve_in_usd: "2500" } },
+      ],
+    });
+
+    const result = await runPollOnce({
+      tokenAddress: mint,
+      client,
+      snapshotStore,
+      stateStore,
+      policy,
+      now: Date.parse("2026-12-06T00:00:00.000Z"),
+    });
+
+    expect(result.errorCategories).toEqual([]);
+    expect(result.requestsUsed).toBe(4);
+    expect((await stateStore.read()).tokens[mint]?.poolAddress).toBe("usable-pool");
+  });
+
   it("pins the highest-reserve pool at first sight and never follows later top-pool changes", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-poll-pinned-pool-"));
     const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
@@ -164,6 +203,7 @@ describe("runPollOnce", () => {
       policy,
       now: Date.parse("2026-12-06T00:00:00.000Z"),
     });
+
     const changedPoolPage = {
       data: [{ attributes: { address: "new-high-pool", reserve_in_usd: "100000" } }],
     };
@@ -183,6 +223,38 @@ describe("runPollOnce", () => {
     expect((await stateStore.read()).tokens[mint]?.poolAddress).toBe("high-reserve-pool");
     expect(liquidity.map((snapshot) => snapshot.poolAddress.value))
       .toEqual(["high-reserve-pool", "high-reserve-pool"]);
+  });
+
+  it("keeps pool discovery inside its fair budget and records incomplete coverage", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-poll-fair-budget-"));
+    const snapshotStore = new SnapshotStore(join(directory, "snapshots"));
+    const stateStore = new PollerStateStore(join(directory, "poller-state.json"));
+    const fullPage = (prefix: string, reserve: string) => ({
+      data: Array.from({ length: 20 }, (_, index) => ({
+        attributes: { address: `${prefix}-${index}`, reserve_in_usd: reserve },
+      })),
+    });
+    const { client } = createClient(
+      "secret-poll-key",
+      false,
+      fullPage("page-one", "1000"),
+      { "2": fullPage("page-two", "2000") },
+    );
+
+    const result = await runPollOnce({
+      tokenAddress: mint,
+      client,
+      snapshotStore,
+      stateStore,
+      policy,
+      requestBudget: 5,
+      now: Date.parse("2026-12-06T00:00:00.000Z"),
+    });
+
+    expect(result.requestsUsed).toBe(5);
+    expect(result.errorCategories).toEqual(["pool_discovery_incomplete"]);
+    expect((await stateStore.read()).tokens[mint]?.poolAddress).toBe("page-two-0");
+    expect((await snapshotStore.readLiquidity(mint))).toHaveLength(1);
   });
 
   it("continues after one request fails and never exposes the API key in output", async () => {
@@ -212,6 +284,7 @@ describe("runPollOnce", () => {
     expect(paths.filter((path) => path.endsWith("/pools"))).toHaveLength(2);
     expect(paths.filter((path) => path.includes("/pools/"))).toHaveLength(1);
     expect(result.errors).toHaveLength(1);
+    expect(result.errorCategories).toEqual(["transient_api_error"]);
     expect(result.report.verdict).toBe("INSUFFICIENT_DATA");
     expect(`${output}\n${result.errors.join("\n")}\n${logs}`).not.toContain(key);
   });

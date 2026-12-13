@@ -35,6 +35,40 @@ describe("poll workflow execution separation", () => {
     expect(workflow).toContain("needs: build");
   });
 
+  it("records explicit poll coverage counts and categorized reasons", async () => {
+    const workflow = await readFile(
+      new URL("../../.github/workflows/poll.yml", import.meta.url),
+      "utf8",
+    );
+    const healthStep = workflow.slice(
+      workflow.indexOf("- name: Record poll health"),
+      workflow.indexOf("\n      - name:", workflow.indexOf("- name: Record poll health") + 1),
+    );
+    expect(healthStep).toContain("polledCount");
+    expect(healthStep).toContain("failedCount");
+    expect(healthStep).toContain("totalWatchlist");
+    expect(healthStep).toContain("errorCategories");
+    expect(healthStep).toContain('status = "partial"');
+    expect(healthStep).toContain('status = "failure"');
+  });
+
+  it("restores and saves incident archives with the persistent poll state", async () => {
+    const workflow = await readFile(
+      new URL("../../.github/workflows/poll.yml", import.meta.url),
+      "utf8",
+    );
+    const restoreIndex = workflow.indexOf("- name: Restore poll state");
+    const saveIndex = workflow.indexOf("- name: Save poll state");
+    const exportIndex = workflow.indexOf("- name: Export static demo data");
+    const restoreBlock = workflow.slice(restoreIndex, workflow.indexOf("\n      - name:", restoreIndex + 1));
+    const saveBlock = workflow.slice(saveIndex, workflow.indexOf("\n      - name:", saveIndex + 1));
+    expect(restoreIndex).toBeGreaterThanOrEqual(0);
+    expect(saveIndex).toBeGreaterThan(restoreIndex);
+    expect(exportIndex).toBeGreaterThan(saveIndex);
+    expect(restoreBlock).toContain("path: .exitguard");
+    expect(saveBlock).toContain("path: .exitguard");
+  });
+
   it("runs the optional explainer after export with its own narrow cache and credentials", async () => {
     const workflow = await readFile(
       new URL("../../.github/workflows/poll.yml", import.meta.url),

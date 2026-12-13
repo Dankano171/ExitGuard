@@ -584,7 +584,7 @@
 
   function renderIncidentCard(incident) {
     const factors = (incident.triggeringFactors ?? []).map((factor) =>
-      `<li><strong>${esc(factor.factor.replaceAll(/([A-Z])/g, " $1"))}</strong><span>${esc(factor.value)} vs ${esc(factor.threshold)} · ${esc(factor.phase.toLowerCase())}</span></li>`
+      `<li><strong>${esc(factor.factor.replaceAll(".", " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/\b\w/g, (letter) => letter.toUpperCase()))}</strong><span>${esc(factor.value)} vs ${esc(factor.threshold)} · ${esc(factor.phase.toLowerCase())}</span></li>`
     ).join("");
     const hasArchive = Array.isArray(incident.archivedSeries) && incident.archivedSeries.length > 0;
     const exitTime = incident.confirmedAt
@@ -604,7 +604,7 @@
     return `<article class="incident-card">
       <header class="incident-card-head">
         <div>
-          <div class="incident-mint-line"><strong>${esc(incident.symbol || "Unknown token")}</strong><code>${esc(incident.tokenMint)}</code>${copyMintButton(incident.tokenMint)}</div>
+          <div class="incident-mint-line"><strong>${esc(incident.symbol || "Unknown token")}</strong><code title="${esc(incident.tokenMint)}">${esc(incident.tokenMint.slice(0, 5))}…${esc(incident.tokenMint.slice(-5))}</code>${copyMintButton(incident.tokenMint)}</div>
           <p>Detected <time datetime="${esc(incident.detectedAt)}">${esc(formatIncidentTime(incident.detectedAt))}</time></p>
         </div>
         <span class="badge ${incidentStatusClass(incident.status)}">${esc(incident.status)}</span>
@@ -626,6 +626,27 @@
         <button type="button" class="incident-replay-button" data-replay-incident="${esc(incident.incidentId)}"${hasArchive ? "" : " disabled"}>Replay Incident</button>
       </div>
     </article>`;
+  }
+
+  function pollCoverageLine(token) {
+    const status = token.pollStatus ?? "failed";
+    const reasonLabels = {
+      api_error: "CoinGecko request failed",
+      candidate_screen_failed: "Candidate screening was incomplete",
+      invalid_response: "CoinGecko response was invalid",
+      network_error: "CoinGecko network request failed",
+      pool_discovery_incomplete: "Pool discovery was incomplete; using the highest-reserve pool observed",
+      pool_liquidity_unavailable: "No pool with a usable USD reserve was found",
+      poll_failed: "Polling did not complete",
+      poll_status_unavailable: "Per-mint poll status was not recorded",
+      rate_limited: "CoinGecko rate limit reached",
+      request_budget_exhausted: "Fair per-mint request budget reached",
+      transient_api_error: "CoinGecko temporary server error",
+    };
+    const reasons = (token.pollErrorCategories ?? [])
+      .map((category) => reasonLabels[category] ?? String(category).replaceAll("_", " "))
+      .join("; ");
+    return `<p class="poll-coverage ${esc(status)}">Poll status: <strong>${esc(status.replaceAll("_", " "))}</strong>${reasons ? ` · ${esc(reasons)}` : ""}</p>`;
   }
 
   function renderIncidentLedger() {
@@ -824,6 +845,7 @@
         <p class="card-summary">${esc(cardSummary(token))}</p>
         ${verdictFactorsLine(token) ? `<p class="verdict-factors">${esc(verdictFactorsLine(token))}</p>` : ""}
         ${missingLine(token)}
+        ${pollCoverageLine(token)}
         ${exitAction}
         ${engineLog(summary.exportedAt, token.factors, token.verdict, token.factorSeriesStats)}
         <p class="card-attribution">On-chain data provided by&nbsp;<a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer">GeckoTerminal</a>.&nbsp;Powered by&nbsp;<a href="https://www.coingecko.com/en/api/" target="_blank" rel="noreferrer">CoinGecko API</a>.</p>
@@ -841,8 +863,7 @@
   function renderPortfolio() {
     const tokens = summary?.tokens ?? [];
     if (!portfolioInitialized) {
-      const pinned = tokens.filter((token) => token.source === "watchlist");
-      for (const token of pinned.length ? pinned : tokens) {
+      for (const token of tokens) {
         selectedPortfolioMints.add(token.tokenAddress);
       }
       portfolioInitialized = true;
@@ -1054,7 +1075,7 @@
           const holder = token.factors.holderTrend;
           const liquidity = token.factors.liquidityDecay;
           const selectedClass = token.tokenAddress === selected?.tokenAddress ? " selected" : "";
-          return `<tr class="watchlist-row${selectedClass}" data-watch-mint="${esc(token.tokenAddress)}" data-watch-symbol="${esc(token.symbol ?? "")}"><td>${esc(token.tokenAddress.slice(0, 6))}…${esc(token.tokenAddress.slice(-4))}</td><td class="mono">${esc(token.tokenAddress)} ${copyMintButton(token.tokenAddress)}</td><td>${esc(holder.status === "AVAILABLE" ? signed(holder.change24hPct) : "N/A")}</td><td>${esc(liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct) : "N/A")}</td><td><span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span><div class="trend-pair">${terminalSparkline(token.series.holders, "Holder history", "holder-trend")}${terminalSparkline(token.series.liquidity, "Pool reserve history", "pool-trend")}</div></td></tr>`;
+          return `<tr class="watchlist-row${selectedClass}" data-watch-mint="${esc(token.tokenAddress)}" data-watch-symbol="${esc(token.symbol ?? "")}"><td>${esc(token.tokenAddress.slice(0, 6))}…${esc(token.tokenAddress.slice(-4))}</td><td class="mono">${esc(token.tokenAddress)} ${copyMintButton(token.tokenAddress)}</td><td>${esc(holder.status === "AVAILABLE" ? signed(holder.change24hPct) : "N/A")}</td><td>${esc(liquidity.status === "AVAILABLE" ? signed(liquidity.changeReservePct) : "N/A")}</td><td><span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span>${pollCoverageLine(token)}<div class="trend-pair">${terminalSparkline(token.series.holders, "Holder history", "holder-trend")}${terminalSparkline(token.series.liquidity, "Pool reserve history", "pool-trend")}</div></td></tr>`;
         }).join("");
         document.querySelector("#compact-watchlist").innerHTML = tokens.length
           ? `<div class="table-scroll"><table class="watch-table"><thead><tr><th>Token / Mint</th><th>24h Holders</th><th>Pool Liquidity</th><th>Verdict · Trends</th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -1072,8 +1093,10 @@
         document.querySelector("#kpi-scored").textContent = `${scored} / ${counts.INSUFFICIENT_DATA}`;
         document.querySelector("#kpi-alerts").textContent = `${counts.EXIT} EXIT · ${counts.WATCH} WATCH`;
         document.querySelector("#kpi-poll").textContent = summary?.lastPoll?.status ?? "Unavailable";
-        document.querySelector("#kpi-poll-detail").textContent = summary?.lastPoll?.at
-          ? `Last poll ${summary.lastPoll.at}` : "No stored poll timestamp";
+        const pollHealth = summary?.pollHealth;
+        document.querySelector("#kpi-poll-detail").textContent = pollHealth
+          ? `${pollHealth.polledCount}/${pollHealth.totalWatchlist} polled · ${pollHealth.failedCount} partial/failed`
+          : summary?.lastPoll?.at ? `Last poll ${summary.lastPoll.at}` : "No stored poll timestamp";
         renderDistribution(tokens);
         renderRiskGauge(token);
         renderSelectedOverview(token);

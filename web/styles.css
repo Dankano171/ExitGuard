@@ -104,6 +104,10 @@ button:hover { border-color: var(--data); }
 .poll-health.failure { color: var(--danger); font-weight: 800; }
 .poll-health.partial { color: var(--watch); font-weight: 800; }
 .poll-health.unknown { color: var(--muted); }
+.poll-coverage { margin: .45rem 0 0; color: var(--muted); font-size: .76rem; line-height: 1.45; }
+.poll-coverage.partial, .poll-coverage.failed { color: var(--watch); }
+.poll-coverage.failed { color: var(--danger); }
+.poll-coverage strong { text-transform: capitalize; }
 .stale-flag { border: 1px solid var(--danger); border-radius: 99px; padding: .22rem .55rem; color: var(--danger); font: 800 .66rem var(--ui); letter-spacing: .1em; }
 main { width: min(100% - 2rem, 1440px); margin: 0 auto; }
 .dashboard-intro { padding: clamp(2rem, 6vw, 4.5rem) 0 2rem; max-width: 860px; }

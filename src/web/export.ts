@@ -835,12 +835,10 @@ interface LastPollStatus {
   status: "success" | "partial" | "failure" | "unknown";
   at: string | null;
   message?: string;
-}
-
-function pinnedWatchlistTokens<T extends { source?: string }>(tokens: T[]): T[] {
-  return tokens.some((token) => token.source === "watchlist")
-    ? tokens.filter((token) => token.source === "watchlist")
-    : tokens;
+  polledCount?: number;
+  failedCount?: number;
+  totalWatchlist?: number;
+  errorCategories?: string[];
 }
 
 interface WatchlistCounts {
@@ -851,7 +849,11 @@ interface WatchlistCounts {
 }
 
 function watchlistCounts(
-  tokens: Array<{ verdict: string; pollErrorCount?: number | null }>,
+  tokens: Array<{
+    verdict: string;
+    pollErrorCount?: number | null;
+    pollStatus?: string;
+  }>,
   lastPoll: LastPollStatus,
 ): WatchlistCounts {
   const tracked = tokens.length;
@@ -859,6 +861,20 @@ function watchlistCounts(
     token.verdict === "INSUFFICIENT_DATA"
   ).length;
   const scored = tracked - warming;
+  const hasPerMintStatus = tokens.every((token) =>
+    token.pollStatus === "ok" || token.pollStatus === "partial" ||
+    token.pollStatus === "failed" || token.pollStatus === "warming_up"
+  );
+  if (hasPerMintStatus) {
+    return {
+      tracked,
+      scored,
+      warming,
+      errored: tokens.filter((token) =>
+        token.pollStatus === "partial" || token.pollStatus === "failed"
+      ).length,
+    };
+  }
   const hasPerMintResults = tokens.every((token) =>
     Number.isSafeInteger(token.pollErrorCount) && (token.pollErrorCount ?? -1) >= 0
   );
@@ -895,7 +911,12 @@ function dataAgeMilliseconds(
 function statusBarContent(
   exportedAt: string,
   lastPoll: LastPollStatus,
-  tokens: Array<{ verdict: string; source?: string; pollErrorCount?: number | null }>,
+  tokens: Array<{
+    verdict: string;
+    source?: string;
+    pollErrorCount?: number | null;
+    pollStatus?: string;
+  }>,
   cumulativeRequests: number | null,
   dataAsOf: string | null,
 ): string {
@@ -932,7 +953,7 @@ function portfolioRollupContent(
   tokens: Array<{ source?: string; verdict: string }>,
 ): string {
   const counts = { SAFE: 0, WATCH: 0, EXIT: 0, INSUFFICIENT_DATA: 0 };
-  for (const token of pinnedWatchlistTokens(tokens)) {
+  for (const token of tokens) {
     switch (token.verdict) {
       case "SAFE":
         counts.SAFE += 1;
@@ -1087,7 +1108,12 @@ async function readCumulativeRequestCount(path: string): Promise<number | null> 
 }
 
 interface PollErrorCounts {
-  byMint: Map<string, number>;
+  byMint: Map<string, {
+    errorCount: number;
+    status?: "ok" | "partial" | "failed" | "warming_up";
+    errorCategories: string[];
+    requestsUsed?: number;
+  }>;
   complete: boolean;
 }
 
@@ -1105,7 +1131,12 @@ async function readPollErrorCounts(path: string): Promise<PollErrorCounts> {
   if (!Array.isArray(parsed)) {
     throw new Error("Persisted poll results are invalid");
   }
-  const byMint = new Map<string, number>();
+  const byMint = new Map<string, {
+    errorCount: number;
+    status?: "ok" | "partial" | "failed" | "warming_up";
+    errorCategories: string[];
+    requestsUsed?: number;
+  }>();
   let complete = parsed.length > 0;
   for (const value of parsed) {
     if (
@@ -1126,7 +1157,43 @@ async function readPollErrorCounts(path: string): Promise<PollErrorCounts> {
     ) {
       throw new Error("Persisted poll error count is invalid");
     }
-    byMint.set(value.mint, value.errorCount);
+    let status: "ok" | "partial" | "failed" | "warming_up" | undefined;
+    if ("status" in value) {
+      const statusValue = value.status;
+      if (
+        statusValue !== "ok" && statusValue !== "partial" &&
+        statusValue !== "failed" && statusValue !== "warming_up"
+      ) {
+        throw new Error("Persisted poll status is invalid");
+      }
+      status = statusValue;
+    }
+    const errorCategories = "errorCategories" in value
+      ? value.errorCategories
+      : [];
+    if (
+      !Array.isArray(errorCategories) ||
+      !errorCategories.every((category) => typeof category === "string")
+    ) {
+      throw new Error("Persisted poll error categories are invalid");
+    }
+    let requestsUsed: number | undefined;
+    if ("requestsUsed" in value) {
+      if (
+        typeof value.requestsUsed !== "number" ||
+        !Number.isSafeInteger(value.requestsUsed) ||
+        value.requestsUsed < 0
+      ) {
+        throw new Error("Persisted poll request count is invalid");
+      }
+      requestsUsed = value.requestsUsed;
+    }
+    byMint.set(value.mint, {
+      errorCount: value.errorCount,
+      ...(status ? { status } : {}),
+      errorCategories,
+      ...(requestsUsed === undefined ? {} : { requestsUsed }),
+    });
   }
   return { byMint, complete };
 }
@@ -1152,10 +1219,46 @@ async function readLastPoll(
         const message = "message" in health && typeof health.message === "string"
           ? health.message
           : undefined;
+        const validCount = (value: unknown, name: string): number | undefined => {
+          if (value === undefined) return undefined;
+          if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+            throw new Error(`Persisted poll health ${name} is invalid`);
+          }
+          return value;
+        };
+        const polledCount = validCount(
+          "polledCount" in health ? health.polledCount : undefined,
+          "polledCount",
+        );
+        const failedCount = validCount(
+          "failedCount" in health ? health.failedCount : undefined,
+          "failedCount",
+        );
+        const totalWatchlist = validCount(
+          "totalWatchlist" in health ? health.totalWatchlist : undefined,
+          "totalWatchlist",
+        );
+        let errorCategories: string[] | undefined;
+        if ("errorCategories" in health) {
+          if (!Array.isArray(health.errorCategories)) {
+            throw new Error("Persisted poll health error categories are invalid");
+          }
+          errorCategories = [];
+          for (const category of health.errorCategories) {
+            if (typeof category !== "string") {
+              throw new Error("Persisted poll health error categories are invalid");
+            }
+            errorCategories.push(category);
+          }
+        }
         return {
           status: health.status,
           at: health.at,
           ...(message ? { message } : {}),
+          ...(polledCount === undefined ? {} : { polledCount }),
+          ...(failedCount === undefined ? {} : { failedCount }),
+          ...(totalWatchlist === undefined ? {} : { totalWatchlist }),
+          ...(errorCategories ? { errorCategories } : {}),
         };
       }
       throw new Error("Persisted poll health is invalid");
@@ -1337,7 +1440,15 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       ...projected,
       source: trackedMint.source,
       trackingSince,
-      pollErrorCount: pollErrorCounts.byMint.get(tokenAddress) ?? null,
+      pollErrorCount: pollErrorCounts.byMint.get(tokenAddress)?.errorCount ?? null,
+      pollStatus: pollErrorCounts.byMint.get(tokenAddress)?.status ??
+        (pollErrorCounts.byMint.has(tokenAddress)
+          ? (pollErrorCounts.byMint.get(tokenAddress)?.errorCount ?? 0) > 0
+            ? "partial"
+            : projected.verdict === "INSUFFICIENT_DATA" ? "warming_up" : "ok"
+          : "failed"),
+      pollErrorCategories: pollErrorCounts.byMint.get(tokenAddress)?.errorCategories ??
+        (pollErrorCounts.byMint.has(tokenAddress) ? [] : ["poll_status_unavailable"]),
       dataAsOf,
       dataAgeMinutes,
       factorSeriesStats: {
@@ -1363,16 +1474,19 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
     dataAsOf: latestDataAt,
     tokensWatched: trackedMints.length,
     lastPoll,
-    watchlistCounts: pollErrorCounts.complete &&
-      trackedMints.every((trackedMint) => pollErrorCounts.byMint.has(trackedMint.mintAddress))
-      ? watchlistCounts(
-        liveTokens.map((token) => ({
-          verdict: token.verdict,
-          pollErrorCount: token.pollErrorCount,
-        })),
-        lastPoll,
-      )
-      : watchlistCounts(liveTokens, lastPoll),
+    watchlistCounts: watchlistCounts(liveTokens, lastPoll),
+    pollHealth: {
+      status: lastPoll.status,
+      polledCount: lastPoll.polledCount ??
+        [...pollErrorCounts.byMint.values()].filter((row) => (row.requestsUsed ?? 0) > 0).length,
+      failedCount: lastPoll.failedCount ??
+        liveTokens.filter((token) =>
+          token.pollStatus === "partial" || token.pollStatus === "failed"
+        ).length,
+      totalWatchlist: trackedMints.length,
+      errorCategories: lastPoll.errorCategories ??
+        [...new Set(liveTokens.flatMap((token) => token.pollErrorCategories))],
+    },
     ...(cumulativeRequests === null ? {} : { cumulativeRequests }),
     executorPreviews,
     incidentLedger: {

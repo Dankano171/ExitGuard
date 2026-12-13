@@ -74,40 +74,63 @@ jobs:
           import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
           const resultsPath = ".exitguard/poll-once-results.json";
+          const universePath = ".exitguard/tracked-universe.json";
           const logPath = "/tmp/exitguard-poll-once.log";
           let results;
           if (existsSync(resultsPath)) {
             results = JSON.parse(readFileSync(resultsPath, "utf8"));
           }
+          let trackedUniverse;
+          if (existsSync(universePath)) {
+            trackedUniverse = JSON.parse(readFileSync(universePath, "utf8"));
+          }
           const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
           const loggedMintResults = log.match(
             /^[1-9A-HJ-NP-Za-km-z]{32,44} (?:SAFE|WATCH|EXIT|INSUFFICIENT_DATA) coverage_hours /gm,
           ) ?? [];
-          const completedMints = Math.max(
-            Array.isArray(results) ? results.length : 0,
-            loggedMintResults.length,
+          const totalWatchlist = Array.isArray(trackedUniverse?.trackedMints)
+            ? trackedUniverse.trackedMints.length
+            : Array.isArray(results) ? results.length : loggedMintResults.length;
+          const polledCount = Array.isArray(results)
+            ? results.filter((row) => Number.isSafeInteger(row?.requestsUsed) && row.requestsUsed > 0).length
+            : loggedMintResults.length;
+          const failedCount = Array.isArray(results)
+            ? results.filter((row) => row?.status === "partial" || row?.status === "failed").length
+            : Number(/Polling completed with partial coverage for (\d+) of \d+ token\(s\)/.exec(log)?.[1] ?? 0);
+          const errorCategories = new Set(
+            Array.isArray(results)
+              ? results.flatMap((row) => Array.isArray(row?.errorCategories) ? row.errorCategories : [])
+              : [],
           );
-          const errors = /Polling completed with errors for (\d+) token\(s\)/.exec(log);
+          if (log.includes("[candidate_screen_failed]")) errorCategories.add("candidate_screen_failed");
           let status;
           let message;
           if (
             process.env.POLL_OUTCOME === "success" &&
             Array.isArray(results) &&
-            results.length > 0
+            polledCount === totalWatchlist &&
+            failedCount === 0 &&
+            !errorCategories.has("candidate_screen_failed")
           ) {
             status = "success";
-          } else if (completedMints > 0) {
+          } else if (polledCount > 0) {
             status = "partial";
-            message = errors && Array.isArray(results)
-              ? `${errors[1]} of ${results.length} mints errored`
-              : Array.isArray(results)
-                ? `Poll step failed after exporting ${results.length} mint results`
-                : `Poll step failed after ${completedMints} mint results; poll summary was not exported`;
+            message = `${polledCount} of ${totalWatchlist} mints polled; ` +
+              `${failedCount} partial or failed` +
+              `${errorCategories.has("candidate_screen_failed") ? "; candidate screen incomplete" : ""}`;
           } else {
             status = "failure";
             message = "Poll step failed before exporting results";
           }
-          const health = { status, at: new Date().toISOString(), ...(message ? { message } : {}) };
+          const health = {
+            status,
+            at: new Date().toISOString(),
+            polledCount,
+            failedCount,
+            totalWatchlist,
+            errorCategories: [...errorCategories].sort(),
+            ...(message ? { message } : {}),
+          };
           writeFileSync(".exitguard/poll-health.json", `${JSON.stringify(health)}\n`, { mode: 0o600 });
           process.stdout.write(`Poll health: ${status}${message ? ` (${message})` : ""} at ${health.at}\n`);
           NODE

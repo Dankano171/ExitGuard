@@ -987,7 +987,7 @@ describe("static web data export", () => {
     expect(summary.tokens[0]?.factorSeriesStats.holderTrend?.sampleCount).toBeGreaterThan(0);
     expect(summary.tokens[1]?.factorSeriesStats.holderTrend?.sampleCount).toBe(0);
     expect(html).toContain("Bn9o&hellip;68T8");
-    expect(html).toContain('<dd id="portfolio-insufficient">1</dd>');
+    expect(html).toContain('<dd id="portfolio-insufficient">2</dd>');
     expect(html).toContain("INSUFFICIENT_DATA");
     expect(html).toContain("Warming up");
     expect(html).toContain("Collecting 24h-72h of history; fail-closed, never guessed");
