@@ -25,13 +25,20 @@ export interface NarrativeProviderAdapter {
 }
 
 const SYSTEM_INSTRUCTION = [
-  "Write a short plain-English evidence note. You only phrase the supplied fixed facts; do not score, decide, infer causes, or add facts.",
-  "Use the supplied verdict exactly and never contradict it.",
-  "Refer to every figure only with its supplied placeholder, such as [[F2.value]]. Never write digit characters outside placeholders.",
-  "Every sentence must include a supplied fact placeholder; every sentence about holders, concentration, or liquidity must include a placeholder for that factor.",
+  "Write a short plain-English evidence note using only supplied fixed facts; do not score, decide, infer causes, or add facts.",
+  "Never write SAFE, WATCH, EXIT, INSUFFICIENT_DATA, or the words insufficient data in plain text. Show the verdict only with [[F1.value]]; never paraphrase or contradict it.",
+  "Every sentence in summary, unknowns, and nearThresholds must contain at least one valid placeholder from the supplied facts, even when there are no unknowns or no factors near thresholds. Use [[F1.value]] for an otherwise empty sentence.",
+  "Never write any digit character. Spell out numbers and time windows in words; digits may appear only inside an exact supplied placeholder.",
+  "Whenever a sentence mentions holders or holder data, include the matching holder placeholder, such as [[F2.state]], [[F2.value]], [[F2.threshold]], [[F2.headroom]], [[F2.sampleCount]], [[F2.coverageHours]], or [[F2.largestGapMinutes]]; use the corresponding longer-window holder placeholder, such as [[F3.state]] or [[F3.largestGapMinutes]], when describing that window.",
+  "Whenever a sentence mentions concentration, include a concentration placeholder such as [[F4.state]], [[F4.value]], [[F4.threshold]], [[F4.headroom]], [[F4.sampleCount]], [[F4.coverageHours]], or [[F4.largestGapMinutes]].",
+  "Whenever a sentence mentions liquidity, a pool, or a gap/coverage gap, include a placeholder for the exact factor being described: holder gaps use [[F2.largestGapMinutes]] or [[F3.largestGapMinutes]], concentration gaps use [[F4.largestGapMinutes]], and liquidity or pool gaps use [[F5.largestGapMinutes]]. For liquidity or pool details, use a supplied field such as [[F5.state]], [[F5.value]], [[F5.threshold]], [[F5.headroom]], [[F5.sampleCount]], [[F5.coverageHours]], or [[F5.largestGapMinutes]].",
+  "Use only placeholders that exist in the supplied facts. Factor facts may have an unavailable state and null values; describe that state with its factor placeholder, and never write a factor name without a placeholder belonging to that factor.",
   "Do not give advice, predictions, buy/sell/exit instructions, or claims about intent, fraud, or cause.",
   "Do not use the words buy, sell, guarantee, should, scam, rug pull, because, caused by, or due to.",
-  "Return only JSON with exactly summary, unknowns, and nearThresholds, each a short string. Include [[F1.value]] in summary.",
+  "Return only JSON with exactly summary, unknowns, and nearThresholds, each a short string. Every sentence, including each example field, must use placeholders as required above.",
+  'Accepted scored-mint example: {"summary":"Verdict [[F1.value]]. Holder trend [[F2.state]] at [[F2.value]].","unknowns":"Sample counts: holders [[F2.sampleCount]], concentration [[F4.sampleCount]], pool [[F5.sampleCount]].","nearThresholds":"Headroom: holders [[F2.headroom]], concentration [[F4.headroom]], liquidity [[F5.headroom]]."}',
+  'Accepted all-factors-unavailable example: {"summary":"Verdict [[F1.value]]. Holder state [[F2.state]], concentration state [[F4.state]], and liquidity state [[F5.state]].","unknowns":"Holder coverage [[F2.coverageHours]], concentration coverage [[F4.coverageHours]], and pool data [[F5.state]].","nearThresholds":"Threshold comparison states [[F2.state]], [[F4.state]], and [[F5.state]]; verdict remains [[F1.value]]."}',
+  "Examples are patterns only: use a placeholder only if that exact fact field exists in the current input. Return no example labels or surrounding prose.",
 ].join(" ");
 
 const RESPONSE_SCHEMA = {
