@@ -584,7 +584,7 @@
 
   function renderIncidentCard(incident) {
     const factors = (incident.triggeringFactors ?? []).map((factor) =>
-      `<li><strong>${esc(factor.key.replaceAll(/([A-Z])/g, " $1"))}</strong><span>${esc(factor.value)} vs ${esc(factor.threshold)} · ${esc(factor.phase.toLowerCase())}</span></li>`
+      `<li><strong>${esc(factor.factor.replaceAll(/([A-Z])/g, " $1"))}</strong><span>${esc(factor.value)} vs ${esc(factor.threshold)} · ${esc(factor.phase.toLowerCase())}</span></li>`
     ).join("");
     const hasArchive = Array.isArray(incident.archivedSeries) && incident.archivedSeries.length > 0;
     const exitTime = incident.confirmedAt

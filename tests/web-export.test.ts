@@ -993,6 +993,70 @@ describe("static web data export", () => {
     expect(html).toContain("Collecting 24h-72h of history; fail-closed, never guessed");
   });
 
+  it("exports incident factors without sensitive property names with populated token data", async () => {
+    directory = await mkdtemp(join(tmpdir(), "exitguard-web-incident-factor-export-"));
+    const fixture = await createPollStatusFixture(directory, true);
+    const incidentLedgerPath = join(directory, "incidents.json");
+    const detectedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const thresholds = {
+      holderDecline24hPct: -10,
+      holderDecline72hPct: -20,
+      concentrationIncreasePctPoints: 10,
+      liquidityDecayPct: -25,
+    };
+    await writeFile(incidentLedgerPath, JSON.stringify({
+      incidents: [{
+        incidentId: "a".repeat(64),
+        tokenMint: fixture.mints[0],
+        symbol: "TEST",
+        status: "CONFIRMED",
+        detectedAt,
+        confirmedAt: detectedAt,
+        resolvedAt: null,
+        peakVerdict: "EXIT",
+        triggeringFactors: [{
+          key: "liquidityDecay.changeReservePct",
+          value: -30,
+          threshold: -25,
+          phase: "CONFIRMATION",
+        }],
+        thresholdsAtDetection: thresholds,
+        thresholdsAtConfirmation: thresholds,
+        evidenceRefs: [],
+        archivedSeries: [],
+      }],
+    }), "utf8");
+
+    await exportWebData({
+      watchlistPath: fixture.watchlistPath,
+      trackedUniversePath: fixture.trackedUniversePath,
+      snapshotRoot: fixture.snapshotRoot,
+      incidentLedgerPath,
+      scenarioDirectory: join(process.cwd(), "scenarios"),
+      outputDirectory: fixture.outputDirectory,
+      snapshotHtmlPath: fixture.snapshotHtmlPath,
+      policy,
+      evaluatedAt: detectedAt,
+    });
+
+    const summary = JSON.parse(await readFile(join(fixture.outputDirectory, "live-summary.json"), "utf8")) as {
+      tokens: Array<{ verdict: string }>;
+      incidentLedger: {
+        incidents: Array<{
+          triggeringFactors: Array<{ factor: string; value: number; threshold: number; phase: string }>;
+        }>;
+      };
+    };
+    expect(summary.tokens.some((token) => token.verdict !== "INSUFFICIENT_DATA")).toBe(true);
+    expect(summary.incidentLedger.incidents[0]?.triggeringFactors).toEqual([{
+      factor: "liquidityDecay.changeReservePct",
+      value: -30,
+      threshold: -25,
+      phase: "CONFIRMATION",
+    }]);
+    assertNoSensitiveFieldNames(summary);
+  });
+
   it("exports the actual blockers used by the not-yet-scorable drawer", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-warming-blockers-"));
     const fixture = await createPollStatusFixture(directory, false);

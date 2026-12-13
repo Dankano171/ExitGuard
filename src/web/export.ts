@@ -1259,6 +1259,13 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
   const pollErrorCounts = await readPollErrorCounts(
     options.pollResultsPath ?? resolve(process.cwd(), ".exitguard", "poll-once-results.json"),
   );
+  const exportedIncidents = orderedIncidents.map((incident) => ({
+    ...incident,
+    triggeringFactors: incident.triggeringFactors.map(({ key, ...factor }) => ({
+      ...factor,
+      factor: key,
+    })),
+  }));
   const liveTokens = [];
   const executorPreviews: ExecutorPreview[] = [];
   let latestDataAt: string | null = null;
@@ -1375,7 +1382,7 @@ export async function exportWebData(options: WebExportOptions): Promise<void> {
       recoveredCount: orderedIncidents.filter((incident) =>
         incident.status === "RECOVERED"
       ).length,
-      incidents: orderedIncidents,
+      incidents: exportedIncidents,
     },
     tokens: liveTokens,
     ...(hasAnySnapshot ? {} : { message: "No poll snapshot cache is available yet." }),
