@@ -886,7 +886,7 @@ describe("static web data export", () => {
     const staticAge = `${Math.floor(staticAgeMinutes / 60)}h ${staticAgeMinutes % 60}m`;
     expect(html).toContain(`id="status-age" class="mono" title="Age of the latest exported observation" aria-label="Age of the latest exported observation">${staticAge}</span>`);
     expect(html).toContain(
-      'id="status-watchlist" class="mono">1 tracked · 0 scored · 0 warming up · 1 errored</span>',
+      'id="status-watchlist" class="mono">1 tracked · 1 scored · 0 warming up · 1 errored</span>',
     );
     expect(html).toContain('id="status-last-poll" class="mono poll-health partial">partial · 1 of 2 mints errored at ');
     expect(html).toContain('id="stale-flag" class="badge safe">FRESH</span>');
@@ -1135,27 +1135,33 @@ describe("static web data export", () => {
     expect(html).not.toContain('class="badge safe">FRESH</span>');
   });
 
-  it("exports disjoint tracked, scored, warming, and errored watchlist counts", async () => {
+  it("matches status counts to exported verdicts and reports poll errors separately", async () => {
     directory = await mkdtemp(join(tmpdir(), "exitguard-web-watchlist-counts-"));
     const fixture = await createPollStatusFixture(directory, true);
     const html = await exportPollStatusFixture(fixture, "partial");
     const summary = JSON.parse(await readFile(join(fixture.outputDirectory, "live-summary.json"), "utf8")) as {
       watchlistCounts: { tracked: number; scored: number; warming: number; errored: number };
+      tokens: Array<{ tokenAddress: string; verdict: string }>;
     };
 
     expect(html).toContain(
-      'id="status-watchlist" class="mono">3 tracked · 1 scored · 1 warming up · 1 errored</span>',
+      'id="status-watchlist" class="mono">3 tracked · 2 scored · 1 warming up · 1 errored</span>',
     );
     expect(summary.watchlistCounts).toEqual({
       tracked: 3,
-      scored: 1,
+      scored: 2,
       warming: 1,
       errored: 1,
     });
     expect(
-      summary.watchlistCounts.scored + summary.watchlistCounts.warming +
-        summary.watchlistCounts.errored,
+      summary.watchlistCounts.scored + summary.watchlistCounts.warming,
     ).toBe(summary.watchlistCounts.tracked);
+    expect(summary.watchlistCounts.scored).toBe(
+      summary.tokens.filter((token) => ["SAFE", "WATCH", "EXIT"].includes(token.verdict)).length,
+    );
+    expect(summary.watchlistCounts.warming).toBe(
+      summary.tokens.filter((token) => token.verdict === "INSUFFICIENT_DATA").length,
+    );
   });
 
   it("labels cohort-turnover concentration breaches and shows evidenced figures", async () => {

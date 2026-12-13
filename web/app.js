@@ -672,20 +672,21 @@
       return;
     }
     const lastPoll = summary?.lastPoll;
-    const counts = summary?.watchlistCounts;
+    const verdictCounts = portfolio.rollupPortfolio(tokens, tokens.map((token) => token.tokenAddress));
+    const tracked = Object.values(verdictCounts).reduce((total, count) => total + count, 0);
+    const scored = verdictCounts.SAFE + verdictCounts.WATCH + verdictCounts.EXIT;
+    const warming = verdictCounts.INSUFFICIENT_DATA;
     const fallbackErrors = lastPoll?.status === "success"
       ? 0
       : Math.min(
-        tokens.length,
+        tracked,
         Number(lastPoll?.message?.match(/\b(\d+)\s+of\s+\d+\s+mints errored\b/)?.[1] ?? 0),
       );
-    const fallbackWarming = Math.max(0, Math.min(
-      tokens.filter((token) => token.verdict === "INSUFFICIENT_DATA").length - fallbackErrors,
-      tokens.length - fallbackErrors,
-    ));
-    statusWatchlist.textContent = counts
-      ? `${counts.tracked} tracked · ${counts.scored} scored · ${counts.warming} warming up · ${counts.errored} errored`
-      : `${tokens.length} tracked · ${tokens.length - fallbackErrors - fallbackWarming} scored · ${fallbackWarming} warming up · ${fallbackErrors} errored`;
+    const errored = Number.isSafeInteger(summary?.watchlistCounts?.errored)
+      ? summary.watchlistCounts.errored
+      : fallbackErrors;
+    statusWatchlist.textContent =
+      `${tracked} tracked · ${scored} scored · ${warming} warming up · ${errored} errored`;
     statusRequests.textContent = Number.isSafeInteger(summary?.cumulativeRequests)
       ? String(summary.cumulativeRequests)
       : "Unavailable";
