@@ -4,6 +4,7 @@ fixtures/raw-private/
 dist/
 coverage/
 .exitguard/
+web/data/narratives.json
 reports/
 nohup.out
 watch.log
