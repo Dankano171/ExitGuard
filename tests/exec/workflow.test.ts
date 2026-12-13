@@ -34,6 +34,45 @@ describe("poll workflow execution separation", () => {
     expect(workflow).toContain("actions/deploy-pages@v5");
     expect(workflow).toContain("needs: build");
   });
+
+  it("runs the optional explainer after export with its own narrow cache and credentials", async () => {
+    const workflow = await readFile(
+      new URL("../../.github/workflows/poll.yml", import.meta.url),
+      "utf8",
+    );
+    const exportIndex = workflow.indexOf("- name: Export static demo data");
+    const explainIndex = workflow.indexOf("- name: Generate optional evidence narratives");
+    const cacheSaveIndex = workflow.indexOf("- name: Save narrative cache");
+    const uploadIndex = workflow.indexOf("- name: Upload Pages artifact");
+    const explainBlock = workflow.slice(explainIndex, workflow.indexOf("\n      - name:", explainIndex + 1));
+    const cacheSaveBlock = workflow.slice(
+      cacheSaveIndex,
+      workflow.indexOf("\n      - name:", cacheSaveIndex + 1),
+    );
+
+    expect(exportIndex).toBeGreaterThanOrEqual(0);
+    expect(explainIndex).toBeGreaterThan(exportIndex);
+    expect(cacheSaveIndex).toBeGreaterThan(explainIndex);
+    expect(uploadIndex).toBeGreaterThan(explainIndex);
+    expect(uploadIndex).toBeGreaterThan(cacheSaveIndex);
+    expect(explainBlock).toContain("id: explain");
+    expect(explainBlock).toContain("if: always()");
+    expect(explainBlock).toContain("continue-on-error: true");
+    expect(explainBlock).toContain("timeout-minutes: 3");
+    expect(explainBlock).toContain("run: npm run explain");
+    expect(explainBlock).toContain("LLM_ENABLED: ${{ vars.LLM_ENABLED }}");
+    expect(explainBlock).toContain("LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}");
+    expect(explainBlock).toContain("LLM_MODEL: ${{ vars.LLM_MODEL }}");
+    expect(explainBlock).toContain("LLM_API_KEY: ${{ secrets.LLM_API_KEY }}");
+    expect(explainBlock).not.toContain("JUPITER_API_KEY");
+    expect(explainBlock).not.toContain("SOLANA_RPC_URL");
+    expect([...explainBlock.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((match) => match[1]))
+      .toEqual(["LLM_API_KEY"]);
+    expect(cacheSaveBlock).toContain("if: always()");
+    expect(cacheSaveBlock).toContain("continue-on-error: true");
+    expect(workflow).toContain("exitguard-narr-${{ runner.os }}-${{ github.run_id }}");
+    expect(workflow).toContain("restore-keys: |\n            exitguard-narr-${{ runner.os }}-");
+  });
 });
 
 describe("Pages workflow separation", () => {

@@ -72,6 +72,7 @@ Decisions are deterministic rules, not model output, so each verdict can be trac
 - A CoinGecko poller with per-mint snapshots, pinned-pool discovery, cached candidate screening, a bounded request counter and per-mint error counts.
 - A tracked universe of 12 mints (the pinned watchlist plus screened candidates).
 - Synthetic time-compressed replay, static export and evidence-backed triage from local snapshots.
+- An optional evidence explainer that phrases only fixed facts from the completed static export; validation and code substitution keep its output out of the decision path.
 - Unsigned Jupiter and Solana simulations, including public-holder watchlist simulations that run in CI without wallet secrets.
 - A scheduled poll workflow (external dispatch every 30 minutes with an hourly GitHub fallback) that runs the tests, polls, records poll health, simulates, exports and deploys.
 - A Telegram alert step in the poll workflow that posts when a mint newly becomes EXIT (see below).
@@ -93,6 +94,14 @@ Open http://localhost:4173.
 Replay uses synthetic inputs and mocked quote and simulation objects; it does not call a browser API, create a wallet, sign or send.
 
 `export-web` reads local files and does not make CoinGecko requests.
+
+## Optional evidence explainer
+
+The optional explainer runs in CI after the deterministic verdict and static export are final. It reads only `web/data/live-summary.json`; the model receives a short mint form and fixed verdict, factor, threshold, sample, coverage, data-quality, and cohort facts. It does not receive token names, symbols, raw snapshots, or evidence prose.
+
+The model writes short text with fact placeholders. Code validates the exact JSON shape, known placeholders, prohibited language, factor grounding, length, and absence of digit characters outside placeholders; code then inserts every displayed figure and its unit. Invalid output is discarded and the deterministic report is used as the fallback. The explainer cannot change a verdict, threshold, alert, or trade gate.
+
+To run it locally, set `LLM_ENABLED=true`, `LLM_PROVIDER=gemini`, `LLM_MODEL` to a model available to your API key, and `LLM_API_KEY`, then run `npm run explain` after `npm run export-web`. It makes no request when disabled or when the key is missing. Generated narratives are ignored by Git.
 
 ## How CoinGecko API Is Used
 
@@ -220,6 +229,13 @@ By 2026-12-11 the card showed `SAFE` because the rolling 72-hour window no longe
 
 ## Verified (Dated)
 
+### 2026-12-13
+
+- `npm run lint` and `npm run typecheck` passed.
+- `npm test` passed twice (174 tests across 31 files): with a temporary empty `.exitguard/` present and with that directory moved aside. No pre-existing local `.exitguard/` state was present.
+- `npm test -- tests/web-export.test.ts` passed in a fresh `/tmp` clone after `npm ci` (19 tests).
+- Explainer tests use a fake provider; no live Gemini request was made.
+
 ### 2026-12-11
 
 - `npm run lint` and `npm run typecheck` passed.
@@ -249,6 +265,12 @@ By 2026-12-11 the card showed `SAFE` because the rolling 72-hour window no longe
 - `docs/ENDPOINTS.md` records HTTP 200 results for the listed live CoinGecko REST probes. This verifies access for the configured key at that time, not the account's plan.
 
 ## Limits and Why
+
+### Optional Explainer
+
+The model sees only exported, structured evidence facts and can write wording only; code inserts all figures after validation. If the provider is unavailable, rate-limited, or returns invalid text, the explainer records a fallback and does not publish model text for that mint. Each run is capped at six model requests, with a persistent input-hash cache to avoid unchanged calls.
+
+Rate limits can therefore leave some mints with the deterministic fallback. Wording may be generic because the model has no free-text context or web research, and evidence-only context intentionally limits causal interpretation.
 
 ### New Mints Need History
 

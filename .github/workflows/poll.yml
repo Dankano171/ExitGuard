@@ -42,6 +42,14 @@ jobs:
           restore-keys: |
             exitguard-state-
 
+      - name: Restore narrative cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .exitguard/narratives-cache.json
+          key: exitguard-narr-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            exitguard-narr-${{ runner.os }}-
+
       - name: Poll watchlist once
         id: poll
         continue-on-error: true
@@ -122,6 +130,26 @@ jobs:
 
       - name: Export static demo data
         run: npm run export-web
+
+      - name: Generate optional evidence narratives
+        id: explain
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npm run explain
+        env:
+          LLM_ENABLED: ${{ vars.LLM_ENABLED }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+
+      - name: Save narrative cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .exitguard/narratives-cache.json
+          key: exitguard-narr-${{ runner.os }}-${{ github.run_id }}
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
