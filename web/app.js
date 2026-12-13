@@ -3,6 +3,7 @@
 
   const dataset = window.EXITGUARD_DATA;
   const summary = dataset?.liveSummary;
+  let narrativeData = null;
   const liveTarget = document.querySelector("#live-cards");
   const trackedMintSearch = document.querySelector("#tracked-mint-search");
   const trackedMintSearchStatus = document.querySelector("#tracked-mint-search-status");
@@ -145,6 +146,60 @@
   const esc = (value) => String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
+  function renderOptionalEvidenceNote(data, mint) {
+    if (
+      !mint || !data || !Array.isArray(data.entries) ||
+      !Array.isArray(data.fallbacks) ||
+      typeof data.model !== "string" ||
+      typeof data.generatedAt !== "string" ||
+      data.fallbacks.some((item) => item?.mint === mint)
+    ) return "";
+
+    const entry = data.entries.find((item) => item?.mint === mint);
+    if (
+      !entry ||
+      typeof entry.text?.summary !== "string" ||
+      typeof entry.text?.unknowns !== "string" ||
+      typeof entry.text?.nearThresholds !== "string" ||
+      !Array.isArray(entry.factsUsed) ||
+      entry.factsUsed.some((id) => typeof id !== "string") ||
+      entry.validation?.passed !== true ||
+      !Array.isArray(entry.validation.checks) ||
+      entry.validation.checks.some((check) => typeof check !== "string")
+    ) return "";
+
+    const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[char]);
+    return `<details class="optional-evidence-note">
+      <summary>Optional Evidence Note</summary>
+      <div class="optional-evidence-note-content">
+        <div class="optional-evidence-note-header">
+          <span class="badge optional-evidence-badge">Optional CI Explainer • Non-Decision • Grounded in Exported Facts</span>
+          <span class="optional-evidence-note-meta">${escape(data.model)} · ${escape(data.generatedAt)} · ${entry.validation.checks.length} checks passed</span>
+        </div>
+        <section><h4>Summary</h4><p>${escape(entry.text.summary)}</p></section>
+        <section><h4>Data Gaps &amp; Unknowns</h4><p>${escape(entry.text.unknowns)}</p></section>
+        <section><h4>Near Thresholds</h4><p>${escape(entry.text.nearThresholds)}</p></section>
+        <p class="optional-evidence-facts">Facts used: ${escape(entry.factsUsed.join(", ") || "none")}</p>
+      </div>
+    </details>`;
+  }
+
+  async function loadNarrativeData(fetchImpl = (path) => window.fetch(path)) {
+    try {
+      const response = await fetchImpl("./data/narratives.json");
+      if (!response.ok) return null;
+      const data = await response.json();
+      return data && typeof data === "object" &&
+        Array.isArray(data.entries) && Array.isArray(data.fallbacks)
+        ? data
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   const signed = (value, unit = "%") => value === null || !Number.isFinite(value)
     ? "N/A" : `${value > 0 ? "+" : ""}${value.toFixed(1)}${unit}`;
   const verdictClass = (verdict) => verdict.toLowerCase();
@@ -931,7 +986,7 @@
           <dt>Coverage Window</dt><dd>${coverageValue ? `${coverageValue.toFixed(1)}h maximum comparable history` : "Unavailable"}</dd>
           <dt>Time Tracked</dt><dd>${elapsedHours === null ? "Unavailable" : `${elapsedHours.toFixed(1)}h from stored tracking start`}</dd>
           <dt>Verdict</dt><dd><span class="verdict ${verdictClass(token.verdict)}">${esc(token.verdict.replaceAll("_", " "))}</span></dd>
-        </dl>`;
+        </dl>${renderOptionalEvidenceNote(narrativeData, token.tokenAddress)}`;
       }
 
   function factorEvidenceLine(title, factor, coverageHours, measurement) {
@@ -2097,6 +2152,10 @@
   initializeExecutorPreview();
   setExecutorMode("live-watchlist");
   renderTerminalDashboard();
+  loadNarrativeData().then((data) => {
+    narrativeData = data;
+    renderSelectedOverview(selectedToken());
+  });
   renderReplay();
   const initialView = window.location.hash
     ? viewFromHash()

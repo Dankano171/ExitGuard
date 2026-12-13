@@ -489,6 +489,16 @@ main { width: min(100% - 2.7rem, 1600px); margin: 0 1.35rem 0 calc(224px + 1.35r
 .overview-list dt { color: var(--muted); }
 .overview-list dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .overview-list .mono { display: block; margin-top: .2rem; font-size: .62rem; }
+.optional-evidence-note { margin-top: .85rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface-soft); color: var(--muted); }
+.optional-evidence-note > summary { min-height: 40px; padding: .6rem .7rem; color: var(--muted); font-size: .72rem; font-weight: 750; cursor: pointer; }
+.optional-evidence-note-content { display: grid; gap: .65rem; padding: 0 .7rem .7rem; }
+.optional-evidence-note-header { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; }
+.optional-evidence-badge { min-height: 24px; border-color: var(--line); color: var(--muted); font-size: .57rem; letter-spacing: .025em; white-space: normal; }
+.optional-evidence-note-meta, .optional-evidence-facts { color: var(--muted); font: .61rem/1.45 var(--numbers); overflow-wrap: anywhere; }
+.optional-evidence-note-content section { border-top: 1px solid var(--line); padding-top: .5rem; }
+.optional-evidence-note-content h4 { margin: 0 0 .25rem; color: var(--muted); font-size: .65rem; }
+.optional-evidence-note-content section p { margin: 0; color: var(--text); font-size: .68rem; line-height: 1.5; overflow-wrap: anywhere; }
+.optional-evidence-facts { margin: 0; }
 .factor-summary { display: grid; gap: .35rem; margin: 0 0 .85rem; padding-left: 1.1rem; font-size: .72rem; }
 .table-scroll { max-width: 100%; overflow-x: auto; }
 .evidence-table, .watch-table { width: 100%; border-collapse: collapse; text-align: left; }

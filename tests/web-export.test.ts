@@ -1239,7 +1239,8 @@ describe("static web data export", () => {
     expect(footer).toContain('href="https://www.coingecko.com/en/api/"');
     expect(html).toContain("No browser API calls or keys");
     expect(scriptSources).toEqual(["data.js", "portfolio.js", "app.js"]);
-    expect(app).not.toMatch(/\bfetch\s*\(/);
+    expect(app).toContain('fetchImpl("./data/narratives.json")');
+    expect(app).not.toMatch(/\bfetch\s*\(\s*["'`]https?:\/\//);
     expect(portfolio).not.toMatch(/\bfetch\s*\(/);
     expect(app).toContain('<details class="warming-drawer">');
     expect(app).toContain('${esc(token.verdict)}');
