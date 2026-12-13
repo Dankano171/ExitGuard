@@ -76,6 +76,13 @@ const scoredFacts: MintExplainFacts = {
       units: {},
     },
     { id: "F6", kind: "data-quality", fields: { missingPool: false }, units: {} },
+    {
+      id: "F7",
+      kind: "cohort-turnover",
+      factor: "concentrationDrift",
+      fields: { departedCount: 2 },
+      units: {},
+    },
   ],
 };
 
@@ -127,7 +134,7 @@ async function readSystemInstruction(facts: MintExplainFacts): Promise<string> {
 
 function extractExamples(prompt: string): [string, string] {
   const matches =
-    /Accepted scored-mint example: (\{"summary".*?\}) Accepted all-factors-unavailable example: (\{"summary".*?\})/
+    /Scored mint:\s*(\{"summary".*?\})\s+All factors unavailable:\s*(\{"summary".*?\})/
       .exec(prompt);
   if (!matches) throw new Error("Prompt is missing one or both compact examples");
   return [matches[1]!, matches[2]!];
@@ -138,12 +145,13 @@ describe("Gemini evidence narrative prompt", () => {
     const prompt = await readSystemInstruction(unavailableFacts);
 
     expect(prompt).toContain("Never write SAFE, WATCH, EXIT, INSUFFICIENT_DATA");
-    expect(prompt).toContain("words insufficient data in plain text");
-    expect(prompt).toContain("Every sentence in summary, unknowns, and nearThresholds");
-    expect(prompt).toContain("Never write any digit character");
-    expect(prompt).toContain("gap/coverage gap");
-    expect(prompt).toContain("Use only placeholders that exist in the supplied facts");
-    expect(prompt).toContain("Do not use the words buy, sell, guarantee, should");
+    expect(prompt).toContain('words "insufficient data"');
+    expect(prompt).toContain("Every sentence in every field");
+    expect(prompt).toContain("Never output numeric characters");
+    expect(prompt).toContain("holder gaps");
+    expect(prompt).toContain("concentration gaps");
+    expect(prompt).toContain("liquidity gaps");
+    expect(prompt).toContain("placeholder belonging to that exact factor");
   });
 
   it("includes two compact examples that pass every validator check", async () => {
