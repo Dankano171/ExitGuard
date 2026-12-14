@@ -197,7 +197,7 @@ When a real execution path is eventually enabled, [`src/exec/report.ts`](src/exe
 
 No live send has been verified as completed by this repository. `AGENT_WALLET_SECRET` is never browser-exported.
 
-## Dashboard and demonstrations
+## ## Dashboard and demonstrations
 
 The static dashboard has five hash-routed views:
 
@@ -209,31 +209,49 @@ The static dashboard has five hash-routed views:
 | `#dry-run-gate` | Execution checklist and Jupiter/RPC preview |
 | `#evidence` | Endpoint, parameter, timestamp, and parsed/derived provenance |
 
-### Main dashboard
+### Dashboard Preview
 
-![ExitGuard dashboard showing portfolio structure and a structural risk gauge](docs/1797030094911.jpg)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Live Dashboard</strong>
+      <br><br>
+      <img src="docs/1797030094911.jpg" width="100%" alt="ExitGuard live dashboard">
+      <br>
+      <sub>Portfolio structure, selected mint, factor gauges, and risk cards.</sub>
+    </td>
+    <td width="50%" align="center">
+      <strong>Synthetic Slow-Rug Replay</strong>
+      <br><br>
+      <img src="docs/1797030354660.jpg" width="100%" alt="ExitGuard synthetic slow-rug replay">
+      <br>
+      <sub>Structural deterioration demonstrated using a synthetic scenario.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Price-Crash-Only Replay</strong>
+      <br><br>
+      <img src="docs/1797030334924.jpg" width="100%" alt="ExitGuard price-crash-only replay">
+      <br>
+      <sub>Demonstrates that price alone does not trigger an `EXIT`.</sub>
+    </td>
+    <td width="50%" align="center">
+      <strong>Dry-Run Execution Gate</strong>
+      <br><br>
+      <img src="docs/1797030614328.jpg" width="100%" alt="ExitGuard dry-run execution gate">
+      <br>
+      <sub>Execution checklist and mocked or cached simulation preview.</sub>
+    </td>
+  </tr>
+</table>
 
-The dashboard screenshot shows the live snapshot status, 17-mint-era portfolio distribution, a selected mint, factor gauges, and risk cards.
+The slow-rug replay uses [`scenarios/slow-rug.json`](scenarios/slow-rug.json), not an incident observed from a real token or wallet.
 
-### Synthetic slow-rug replay
+The price-crash scenario reduces price while holder count, top-10 share, and pool reserve remain structurally stable.
 
-![ExitGuard synthetic structural slow-rug replay](docs/1797030354660.jpg)
+The dry-run gate screenshot shows a deterministic gate checklist and mocked or cached simulation preview. Its live-send lock is not a completed mainnet transaction.
 
-This is a replay of [`scenarios/slow-rug.json`](scenarios/slow-rug.json), not an incident observed from a real token or wallet.
-
-### Price-crash-only replay
-
-![ExitGuard synthetic price-crash-only replay](docs/1797030334924.jpg)
-
-The price-crash scenario reduces price while holder count, top-10 share, and pool reserve remain structurally stable. It demonstrates that price alone does not trigger an `EXIT`.
-
-### Dry-run gate
-
-![ExitGuard dry-run execution gate and executor preview](docs/1797030614328.jpg)
-
-This is a deterministic gate checklist and mocked or cached simulation preview. The screenshot's live-send lock is not a completed mainnet transaction.
-
-The repository also contains [`docs/Screenshot_20261210-085404.jpg`](docs/Screenshot_20261210-085404.jpg), an earlier dashboard capture. It is retained as an implementation asset but is not used for current feature claims above.
 
 ## Architecture and technology stack
 
@@ -364,40 +382,4 @@ The key static-export sensitivity audit in [`tests/web-export.test.ts`](tests/we
 
 - Live historical coverage depends on API plan access, response fields, snapshot age, and requested polling budgets.
 - Holder history, top-holder cohort completeness, and pinned-pool history can be unavailable or partial.
-- A top-pool scan can stop at its page limit before a global highest-reserve pool is established.
-- Null `reserve_in_usd` entries are unusable and are not silently presented as liquidity observations.
-- Static Pages data may be stale or partial; the status bar and poll-health fields must be read with the snapshot timestamp.
-- Static exports contain evidence needed for inspection but not raw API response bodies.
-- The dashboard's public-holder simulations are separate from a user's actual wallet or position.
-- Jupiter and RPC provider behavior, route availability, and transaction confirmation remain subject to external service limits and network conditions.
-- Live sending is not production-verified in this repository and remains dry-run/locked unless every explicit guard is configured.
-- Synthetic replay proves engine behavior on constructed timelines only.
-- The optional explainer does not change risk verdicts, thresholds, alerts, or transaction gates.
-- The Telegram alert script preserves deterministic `EXIT` delivery if optional narrative data is missing or invalid; attaching the narrative requires a passing validated entry.
-
-ExitGuard is a research prototype for inspecting structural risk. It does not provide financial advice or guarantee an exit, route quality, trade landing, or loss avoidance.
-
-## Hackathon implementation timeline
-
-Work from **December 1, 2026 onward** built the documented submission in this repository. Commit-grounded milestones include:
-
-- **Dec 5:** CoinGecko client and live endpoint probe ([`6ec0515`](https://github.com/Dankano171/ExitGuard/commit/6ec0515)).
-- **Dec 5–6:** data/evidence, deterministic risk engine, poller, replay, static export, and candidate discovery ([`f15eb02`](https://github.com/Dankano171/ExitGuard/commit/f15eb02), [`ecef1dc`](https://github.com/Dankano171/ExitGuard/commit/ecef1dc), [`f75860d`](https://github.com/Dankano171/ExitGuard/commit/f75860d), [`b622d07`](https://github.com/Dankano171/ExitGuard/commit/b622d07)).
-- **Dec 6:** guarded dry-run executor, Jupiter quote/build and RPC simulation, and public-holder previews ([`783c8a1`](https://github.com/Dankano171/ExitGuard/commit/783c8a1), [`23ce78c`](https://github.com/Dankano171/ExitGuard/commit/23ce78c)).
-- **Dec 8–11:** dashboard redesign, cohort-turnover rules, hourly poll/export/deploy integration, and new-EXIT Telegram alerts ([`7836a7a`](https://github.com/Dankano171/ExitGuard/commit/7836a7a), [`8223f83`](https://github.com/Dankano171/ExitGuard/commit/8223f83), [`f0aae85`](https://github.com/Dankano171/ExitGuard/commit/f0aae85)).
-- **Dec 12–13:** persistent Incident Ledger, replay UI, five-view SPA, optional explainer, and dashboard narrative note ([`3711b08`](https://github.com/Dankano171/ExitGuard/commit/3711b08), [`63d5dfe`](https://github.com/Dankano171/ExitGuard/commit/63d5dfe), [`ed7e3f8`](https://github.com/Dankano171/ExitGuard/commit/ed7e3f8), [`464fd10`](https://github.com/Dankano171/ExitGuard/commit/464fd10)).
-- **Dec 14:** Telegram validated narrative attachment and poll/ledger/portfolio reconciliation ([`f2fd6c4`](https://github.com/Dankano171/ExitGuard/commit/f2fd6c4), [`cf84842`](https://github.com/Dankano171/ExitGuard/commit/cf84842)).
-
-Earlier commits remain in repository history, but the timeline above identifies work recorded from December 1, 2026 through the current submission.
-
-## Credits and data sources
-
-ExitGuard uses:
-
-- [CoinGecko API documentation](https://docs.coingecko.com/)
-- [GeckoTerminal / CoinGecko on-chain documentation](https://www.geckoterminal.com/)
-- [Jupiter Swap V2 documentation](https://dev.jup.ag/docs/swap/build)
-- [Solana Web3.js](https://solana.com/docs/clients/javascript) and [Solana RPC documentation](https://solana.com/docs)
-- [Solana Memo program](https://spl.solana.com/memo)
-
-**On-chain data provided by GeckoTerminal. Powered by CoinGecko API.**
+- A top-pool scan can stop 
