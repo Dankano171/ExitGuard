@@ -1,172 +1,403 @@
 # ExitGuard
 
-*A token can still look normal on a price chart while its underlying structure is deteriorating.*
+**A stop-loss watches price. ExitGuard watches structure.**
 
-By the time a red candle triggers a price-based stop-loss on a Solana slow rug, holders may already have slipped away, supply may have concentrated in a few top wallets, and pool reserves may have thinned. The trader sees the price move last—and can be left trying to exit through illiquid, high-slippage routes.
+ExitGuard detects deterioration in Solana token positions, traces every deterministic verdict to on-chain observations, and keeps live execution locked behind an explicit safety gate.
 
-ExitGuard's thesis is simple: continuously monitor a position's structure after entry, then turn quiet on-chain decay into a deterministic, evidence-backed exit assessment before price alone tells the story. It does not ask an LLM to decide risk.
+[Live Dashboard](https://dankano171.github.io/ExitGuard/) · [Repository](https://github.com/abdulautomates-dev/ExitGuard) · [Demo Video](https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht) · [Telegram Alerts](https://t.me/exitguard_alerts)
 
-**Superteam Earn x CoinGecko Hackathon · Long Tail: AI Agents with CoinGecko Data**
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
+![Node](https://img.shields.io/badge/Node.js-20+-339933)
+![Tests](https://img.shields.io/badge/tests-196%20passing-4C1)
+![Execution](https://img.shields.io/badge/execution-dry--run%20by%20default-orange)
 
-## See the product
+---
 
-- **[Open the live dashboard](https://dankano171.github.io/ExitGuard/)** — a static, inspectable view of the latest exported telemetry.
-- **[Inspect live telemetry](https://dankano171.github.io/ExitGuard/data/live-summary.json)** — poll health, tracked mints, verdicts, simulations, request counts, and evidence.
-- **[Inspect live AI evidence notes](https://dankano171.github.io/ExitGuard/data/narratives.json)** — generated entries, `validation.checks`, `validation.passed`, and `factsUsed`.
-- **[Watch the demo video](https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht)** · **[Open the Telegram alert channel](https://t.me/exitguard_alerts)**.
+## Product overview
 
-The dashboard makes the agent inspectable instead of asking judges to take a summary on faith. Its five hash-routed views are:
+Price-based monitoring is late. A Solana token can decline sharply after holders leave, top wallets become more concentrated, or liquidity leaves the pinned pool. ExitGuard watches those three structural signals continuously and turns sufficient comparable evidence into a deterministic verdict.
 
-| View | What to inspect |
+The system does not use an LLM to decide risk or authorize a trade:
+
+- **CoinGecko / GeckoTerminal data** supplies historical holder, top-holder, and pool observations.
+- **The deterministic engine** evaluates coverage, thresholds, breach counts, and cohort turnover.
+- **The evidence layer** retains key-free endpoint parameters, fetch timestamps, parsed values, JSON pointers, and derivations.
+- **The explainer** can phrase a post-verdict note only from fixed structured facts.
+- **Jupiter and Solana RPC** support unsigned quote/build and simulation previews.
+- **Live sending** is disabled unless every execution guard passes and live mode is explicitly enabled.
+
+## What ExitGuard monitors
+
+The active policy is [`config/policy.json`](config/policy.json). It uses a 72-hour comparison window and the following thresholds.
+
+| Indicator | Comparison window | Exact condition | Policy threshold |
+|---|---:|---|---:|
+| Holder attrition | 24 hours | Latest holder count versus an anchor within 12 hours of the 24-hour point | `<= -10%` |
+| Holder attrition | 72 hours | Latest holder count versus an anchor within 12 hours of the 72-hour point | `<= -20%` |
+| Top-10 concentration | 72 hours | Change in share held by the same eligible 10-wallet cohort | `>= +5 percentage points` |
+| Pinned-pool liquidity | 72 hours | Latest reserve against the earliest reserve in the comparable pool history | `<= -20%` |
+
+Availability and coverage are separate from breach status:
+
+- Holder data requires at least 72 hours of stored history and usable 24-hour and 72-hour comparison anchors.
+- Concentration and pinned-pool data require at least 24 hours and at least two comparable snapshots.
+- Two factors must be available for the risk engine to issue a structural verdict.
+- Concentration is unavailable if the latest top-holder response cannot be matched to the same eligible cohort.
+- Liquidity is evaluated only for the latest persisted pinned-pool address.
+
+The engine includes a cohort-turnover rule. If pinned-pool liquidity breaches and at least five top-10 wallets depart while net share leaving the top 10 reaches at least 2.0 percentage points, concentration can be marked breached during that liquidity decay even if raw top-10 share does not rise by 5 points.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[GitHub Actions poll] --> B[CoinGecko or GeckoTerminal endpoints]
+    B --> C[Append-only snapshot history]
+    C --> D[Deterministic risk engine]
+    D --> E[SAFE, WATCH, EXIT, or INSUFFICIENT_DATA]
+    E --> F[Evidence projection and Incident Ledger]
+    F --> G[Static dashboard export]
+    E --> H[Post-verdict facts only]
+    H --> I[Validated optional evidence note]
+    E --> J[Jupiter order and build preview]
+    J --> K[Solana RPC simulateTransaction]
+    K --> L[Execution gates]
+    L -->|Live explicitly enabled and every guard passes| M[Live-send path]
+    L -->|Default| N[Locked or dry-run]
+```
+
+The scheduled poller first refreshes candidate and watchlist mints, persists snapshots and pool pins, evaluates the risk report, records incident lifecycle transitions, exports static JSON, optionally validates an explainer, and publishes `web/` to GitHub Pages. Polling and static deployment do not run browser-side API calls.
+
+## Risk engine
+
+The verdict is calculated in [`src/risk/engine.ts`](src/risk/engine.ts), not by the explainer or UI.
+
+| Verdict | Exact rule |
 |---|---|
-| [Dashboard](https://dankano171.github.io/ExitGuard/#dashboard) | Latest status, portfolio-level structure, poll health, and incident history. |
-| [Watchlist](https://dankano171.github.io/ExitGuard/#watchlist) | Tracked mints, verdicts, factor coverage, and the watchlist. |
-| [Agent Report](https://dankano171.github.io/ExitGuard/#agent-report) | Evidence-backed report and the interactive **Scenario / Structural Replay** timeline. Play or scrub the synthetic slow-rug sequence step by step; compare it with a price-crash-only scenario where structure does not change. |
-| [Dry-Run Gate](https://dankano171.github.io/ExitGuard/#dry-run-gate) | Jupiter route and Solana RPC simulation previews, with live execution locked by default. |
-| [Evidence](https://dankano171.github.io/ExitGuard/#evidence) | CoinGecko endpoint, key-free request parameters, observation time, raw value, and derivation. |
+| `EXIT` | At least two available factors are breached |
+| `WATCH` | Exactly one available factor is breached |
+| `SAFE` | At least two factors are available and no factor breaches |
+| `INSUFFICIENT_DATA` | Fewer than two factors are available/comparable |
 
-The replay is explicitly synthetic—not a claim about a live market event. The live summary exposes its current poll status and coverage so judges can distinguish fresh observations from partial or unavailable data.
+Available breached factors contribute evidence-weighted score points: holder 40, concentration 30, and liquidity 30. The score is exported for inspection; the current verdict rules depend on factor availability and breach count rather than a separate score threshold.
 
-### Dashboard screenshots
+The engine filters out unavailable factors instead of substituting values. Missing holder anchors, missing top-holder members, a short time span, or missing pinned-pool history are reported as explicit coverage gaps. Token price is accepted as an evidence field but never participates in scoring or verdict calculation.
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <strong>Live Dashboard</strong><br>
-      <img src="docs/1797030094911.jpg" width="100%" alt="ExitGuard Live Dashboard">
-    </td>
-    <td align="center" width="50%">
-      <strong>Dry-Run Gate</strong><br>
-      <img src="docs/1797030354660.jpg" width="100%" alt="ExitGuard Dry-Run Gate">
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <strong>Structural Replay</strong><br>
-      <img src="docs/1797030334924.jpg" width="100%" alt="ExitGuard Structural Replay">
-    </td>
-    <td align="center" width="50%">
-      <strong>Scenario Replay</strong><br>
-      <img src="docs/1797030614328.jpg" width="100%" alt="ExitGuard Scenario Replay">
-    </td>
-  </tr>
-</table>
+## Evidence and provenance
 
-## Prove the intelligence
+[`src/evidence/evidence.ts`](src/evidence/evidence.ts) defines the evidence record attached to displayed and derived values:
 
-### Does it act reliably on its own—and are its answers grounded in data?
+- `endpoint`
+- key-free `paramsWithoutKey`
+- `fetchedAt`
+- parsed or derived `value`
+- `rawValue`
+- JSON-pointer `jsonPointer`
+- a derivation or pointer for derived values
 
-#### Deterministic structural engine
+The static dashboard uses the projected report and incident records in [`src/web/export.ts`](src/web/export.ts). Raw response bodies are not exported. Static JSON exposes the endpoint, key-free parameters, timestamps, parsed values, and derived observations needed to inspect a claim, while preserving the credential boundary.
 
-The scheduled agent evaluates three signals; price is not an exit factor:
+The [Evidence view](https://dankano171.github.io/ExitGuard/#evidence) inspects selected-mint traces. Evidence traces are also available from token cards and incident replay controls.
 
-| Signal | What the engine measures | Policy |
+Endpoint and parameter details are maintained in [`docs/ENDPOINTS.md`](docs/ENDPOINTS.md), while [`docs/RISK-POLICY.md`](docs/RISK-POLICY.md) summarizes the availability and verdict rules.
+
+## CoinGecko polling and request handling
+
+The one-shot poller is [`scripts/poll-once.ts`](scripts/poll-once.ts), backed by [`src/poller/poll-once.ts`](src/poller/poll-once.ts). A separate tiered poller in [`src/poller/poller.ts`](src/poller/poller.ts) implements 30-minute holder/top-holder intervals and 5-minute liquidity intervals for local cycle use.
+
+| Purpose | Endpoint | Parameters |
 |---|---|---|
-| Holder attrition | Holder-count change over comparable history | At or below -10% over 24 hours or -20% over 72 hours |
-| Top-10 concentration drift | Change in concentration for the same eligible ten wallets | At or above +5 percentage points |
-| Pinned-pool liquidity decay | Change in reserves for the tracked pool | At or below -20% |
+| Holder history | `/onchain/networks/solana/tokens/{mint}/holders_chart` | `days=7` |
+| Top holders | `/onchain/networks/solana/tokens/{mint}/top_holders` | `holders=40` |
+| Pool discovery | `/onchain/networks/solana/tokens/{mint}/pools` | `page=1..10` |
+| Pinned-pool state | `/onchain/networks/solana/pools/{pool}` | `include_composition=true` |
 
-These are configured in [`config/policy.json`](config/policy.json) and evaluated in [`src/risk/engine.ts`](src/risk/engine.ts). The engine checks sample coverage and time gaps instead of filling missing history with guesses: holder history must cover 72 hours, holder comparison anchors must be within 12 hours, and point-history factors need at least two comparable samples spanning 24 hours. A changed top-10 cohort is not treated as a like-for-like concentration comparison.
+The poller caches successful CoinGecko responses in the client and persists snapshots, poll state, pinned pool addresses, and a monthly/request counter. The candidate universe can contain four addresses from [`watchlist.txt`](watchlist.txt) plus up to 16 megafilter candidates. Candidate discovery and poll budgets are separate; poll health reports tracked, polled, partial/failed, and warming counts instead of presenting partial coverage as complete.
 
-The verdicts are deterministic:
+The one-shot pool discovery:
 
-- `EXIT`: at least two available factors breach their thresholds.
-- `WATCH`: exactly one available factor breaches.
-- `SAFE`: sufficient factor coverage and no breaches.
-- `INSUFFICIENT_DATA`: fewer than two factors can be evaluated.
+- accepts pool pages without valid USD reserve values as unusable entries rather than rejecting the whole response;
+- searches at most ten 20-pool pages;
+- pins the highest observed reserve among usable pools;
+- persists successful pins across runs;
+- records incomplete discovery, null-liquidity, HTTP, network, and request-budget errors as explicit poll categories.
 
-The cohort-turnover rule is also explicit: during a pinned-pool liquidity breach, concentration can qualify as breached when at least five top-10 wallets departed and net share leaving is at least 2.0 percentage points. See the policy and rule implementation in [`src/risk/engine.ts`](src/risk/engine.ts), with focused coverage in [`tests/risk-engine.test.ts`](tests/risk-engine.test.ts).
+The GitHub Actions poll run sets a 133-request run cap and a 100,000-request monthly credit cap. Individual per-mint budgets divide the remaining run allowance so early mints cannot consume the entire pool, and unpolled or failed mints remain visible as explicit poll states.
 
-Every displayed measurement can be followed to its endpoint, key-free parameters, fetch timestamp, raw value, and derivation through [`src/evidence/evidence.ts`](src/evidence/evidence.ts) and the dashboard's Evidence view.
+## Persistent Incident Ledger
 
-#### Fail-closed, post-verdict AI explainer
+[`src/incident-ledger.ts`](src/incident-ledger.ts) persists incidents independently under `.exitguard/incidents.json`. It creates a SHA-256 incident ID from mint and original detection timestamp and archives compact holder, top-10, and pinned-pool observations for replay.
 
-ExitGuard uses an LLM to phrase a note about an already-locked verdict—not to produce that verdict. In CI, [`poll.yml`](.github/workflows/poll.yml) runs `npm run explain` after polling and static export. The configured workflow uses `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.5-flash-lite`, and `LLM_ENABLED=true`; the API key remains a GitHub Actions secret.
+The verified lifecycle states are:
 
-[`scripts/explain.ts`](scripts/explain.ts) and [`src/explain/facts.ts`](src/explain/facts.ts) build a small structured input from fact IDs (`F1`, `F2`, ...), a shortened mint address, and the fixed verdict. Token names and symbols are excluded. The model returns digit-free placeholder templates such as `[[F3.value]]`; code validates the template and inserts the exact values and units only after validation.
+- `DETECTED`: a mint entered `WATCH`.
+- `CONFIRMED`: the active incident later entered `EXIT`; `confirmedAt` records the original transition.
+- `RECOVERED`: the mint returned to `SAFE`; `resolvedAt` records recovery.
 
-[`src/explain/validator.ts`](src/explain/validator.ts) enforces nine checks: exact JSON shape, known placeholders, no digits outside placeholders, no prohibited advice/prediction/cause language, field limits, required verdict placeholder, no free-text verdict restatement, sentence-level grounding, and factor-claim grounding. Valid templates are cached; rejected, unavailable, or over-cap model output cannot change the deterministic assessment. The UI renders available notes as a collapsed, muted **Optional Evidence Note** and leaves the deterministic view intact if a note is unavailable ([`web/app.js`](web/app.js)).
+Repeated polls update active archive observations without creating duplicate incidents. Recovered records preserve original confirmation evidence and archived observations. The dashboard exports the ledger newest/active first and offers replay from the archived series.
 
-Inspect the deployed [`narratives.json`](https://dankano171.github.io/ExitGuard/data/narratives.json) directly: each generated entry exposes `validation.checks`, `validation.passed`, and `factsUsed`. The local tests cover validation and rendering in [`tests/explain/validator.test.ts`](tests/explain/validator.test.ts) and [`tests/web-narratives.test.ts`](tests/web-narratives.test.ts).
+The ledger state is not populated by synthetic replay scenarios. Synthetic replay is separate from real snapshot and incident history.
 
-## Architecture: CoinGecko + Solana + autonomous CI
+## Agent Report and optional evidence explainer
 
-### How CoinGecko API is used
+The dashboard's Agent Report is an evidence-backed triage view, not an independent risk decision.
 
-The scheduled workflow in [`poll.yml`](.github/workflows/poll.yml) runs the poll, records health, simulates watched mints, exports the static dashboard, generates the optional evidence note, and deploys to GitHub Pages. The workflow has an hourly scheduled run and supports `workflow_dispatch`.
+The deterministic verdict is final before [`src/explain/facts.ts`](src/explain/facts.ts) builds structured facts. A fact set contains:
 
-The poller uses CoinGecko's Solana on-chain data:
+- a verdict fact;
+- holder 24-hour and 72-hour facts;
+- concentration drift facts;
+- liquidity reserve facts;
+- data-quality facts;
+- optional cohort-turnover facts.
 
-| Purpose | Endpoint | Poller behavior |
-|---|---|---|
-| Holder history | `GET /onchain/networks/solana/tokens/{mint}/holders_chart?days=7` | Stores holder-count observations. |
-| Holder distribution | `GET /onchain/networks/solana/tokens/{mint}/top_holders?holders=40` | Uses the returned eligible wallets for comparable top-10 measurements. |
-| Pool discovery | `GET /onchain/networks/solana/tokens/{mint}/pools?page=...` | Pins a discovered pool for the tracked mint. |
-| Pinned-pool state | `GET /onchain/networks/solana/pools/{pool}?include_composition=true` | Adds reserve observations to the liquidity history. |
+Facts use fixed IDs such as `F1` and `F2`. The model receives those facts and a shortened mint form, never names or symbols. [`src/explain/gemini.ts`](src/explain/gemini.ts) implements the Gemini adapter with a JSON schema, a 20-second timeout, and one retry on 429 or 5xx responses.
 
-Endpoint handling is in [`src/poller/poll-once.ts`](src/poller/poll-once.ts); the tiered poller in [`src/poller/poller.ts`](src/poller/poller.ts) schedules holder and top-holder refreshes every 30 minutes and pinned-pool liquidity refreshes every 5 minutes. The CoinGecko client caches responses (60 seconds in the one-shot poll path), counts requests, retries transient errors, and redacts credentials from logs ([`src/coingecko/client.ts`](src/coingecko/client.ts)). Persistent snapshots and request state support comparisons across polls. CI caps a run at 133 requests and cumulative use at 100,000 credits/requests as configured by the workflow.
+The model may only write the three plain-language fields `summary`, `unknowns`, and `nearThresholds`. [`src/explain/validator.ts`](src/explain/validator.ts) enforces nine checks:
 
-CoinGecko credentials are server-side environment values only. **Attribution:** On-chain data provided by GeckoTerminal. Powered by CoinGecko API.
+1. exact JSON keys;
+2. known fact placeholders;
+3. no digits outside placeholders;
+4. no prohibited advice, prediction, or cause language;
+5. field length limits;
+6. verdict placeholder in the summary;
+7. no plain-text verdict restatement;
+8. every sentence grounded in a placeholder;
+9. factor-specific claims linked to the correct fact.
 
-### How Solana is used
+Code substitutes placeholders with formatted values and units after validation. Invalid output falls back rather than changing a verdict. Cached facts avoid repeated model calls, and the CI queue prioritizes `EXIT`, then `WATCH`, then changed mints under a six-call cap.
 
-Tracked assets are Solana mints. Read-only Solana RPC calls verify token balances and decimals and simulate the unsigned transaction; Jupiter Swap V2 supplies the `/swap/v2/order` quote and `/swap/v2/build` transaction plan ([`src/exec/jupiter.ts`](src/exec/jupiter.ts), [`src/exec/simulate-live.ts`](src/exec/simulate-live.ts)).
+The [live narratives JSON](https://dankano171.github.io/ExitGuard/data/narratives.json), when present, exposes validated entries and fallbacks. A Telegram alert can attach a passing summary to a newly transitioned `EXIT` mint; the deterministic alert remains available if the narrative file is missing or invalid.
 
-Freshness and gaps are surfaced in exported poll health and evidence timestamps, while sample coverage and pinned-pool reserve decay feed the risk report before execution. The separately guarded live-send path requires an `EXIT` verdict, wallet holdings, trade-size cap, impact and slippage limits, cooldown, daily limit, absent stop file, and successful RPC simulation ([`src/exec/guards.ts`](src/exec/guards.ts)). `EXECUTE_LIVE=false` is the example configuration; enabling a send also requires the wallet and all guard configuration. The dashboard's public-holder simulations are unsigned simulations, not real positions or proof of a live send.
+## Solana integration and execution boundaries
 
-### Zero-backend and secret-safe by design
+Tracked assets are Solana mint addresses. [`src/exec/jupiter.ts`](src/exec/jupiter.ts) constructs Jupiter Swap V2:
 
-GitHub Actions exports the data files and deploys the static [`web/`](web/) dashboard to GitHub Pages. The browser makes no CoinGecko or Jupiter API requests and receives no API keys. The export's key-leak checks are in [`tests/web-export.test.ts`](tests/web-export.test.ts); the Pages deployment workflow also runs that focused test ([`deploy-web.yml`](.github/workflows/deploy-web.yml)).
+- `/swap/v2/order` for a quote;
+- `/swap/v2/build` for an unsigned versioned transaction;
+- transaction limits and route information;
+- optional account-count retry for oversized transactions.
 
-Repository map:
+[`src/exec/simulate-live.ts`](src/exec/simulate-live.ts) uses a read-only token balance, clamps a requested trade to `MAX_TRADE_USD`, and calls Solana RPC `simulateTransaction` with an unsigned transaction. The public-holder watchlist and replay previews are simulations.
 
-- [`src/risk/`](src/risk/) — deterministic policy and verdict engine.
-- [`src/poller/`](src/poller/) and [`src/coingecko/`](src/coingecko/) — polling, snapshots, request cache, and CoinGecko access.
-- [`src/evidence/`](src/evidence/) — provenance records for displayed values.
-- [`src/explain/`](src/explain/) and [`scripts/explain.ts`](scripts/explain.ts) — post-verdict fact construction, validation, caching, and generation.
-- [`src/exec/`](src/exec/) — Jupiter transaction planning, RPC simulation, and guarded execution.
-- [`web/`](web/), [`scenarios/`](scenarios/), [`tests/`](tests/) — static dashboard, synthetic replay inputs, and automated checks.
+When a real execution path is eventually enabled, [`src/exec/report.ts`](src/exec/report.ts) hashes the serialized evidence and can include a compact SPL Memo record using the Memo program. Live sending is implemented behind the gate in [`src/exec/execute.ts`](src/exec/execute.ts), but this repository is configured and documented for simulation/dry-run operation.
 
-## Reproduce it
+[`src/exec/guards.ts`](src/exec/guards.ts) requires:
 
-### Run in two minutes—no API keys required
+- deterministic `EXIT`;
+- `EXECUTE_LIVE=true`;
+- wallet ownership of the mint;
+- trade size within `MAX_TRADE_USD`;
+- impact within `MAX_IMPACT_PCT`;
+- slippage within `MAX_SLIPPAGE_BPS`;
+- cooldown elapsed;
+- daily limit not reached;
+- no `STOP` file;
+- successful transaction simulation.
 
-Requires Node.js 20 or later and npm. From the repository root:
+No live send has been verified as completed by this repository. `AGENT_WALLET_SECRET` is never browser-exported.
+
+## Dashboard and demonstrations
+
+The static dashboard has five hash-routed views:
+
+| View | Purpose |
+|---|---|
+| `#dashboard` | Status, portfolio distribution, gauge, selected mint, and Incident History |
+| `#watchlist` | Searchable tracked-mint cards and portfolio table |
+| `#agent-report` | Grounded report and incident/synthetic replay workspace |
+| `#dry-run-gate` | Execution checklist and Jupiter/RPC preview |
+| `#evidence` | Endpoint, parameter, timestamp, and parsed/derived provenance |
+
+### Main dashboard
+
+![ExitGuard dashboard showing portfolio structure and a structural risk gauge](docs/1797030094911.jpg)
+
+The dashboard screenshot shows the live snapshot status, 17-mint-era portfolio distribution, a selected mint, factor gauges, and risk cards.
+
+### Synthetic slow-rug replay
+
+![ExitGuard synthetic structural slow-rug replay](docs/1797030354660.jpg)
+
+This is a replay of [`scenarios/slow-rug.json`](scenarios/slow-rug.json), not an incident observed from a real token or wallet.
+
+### Price-crash-only replay
+
+![ExitGuard synthetic price-crash-only replay](docs/1797030334924.jpg)
+
+The price-crash scenario reduces price while holder count, top-10 share, and pool reserve remain structurally stable. It demonstrates that price alone does not trigger an `EXIT`.
+
+### Dry-run gate
+
+![ExitGuard dry-run execution gate and executor preview](docs/1797030614328.jpg)
+
+This is a deterministic gate checklist and mocked or cached simulation preview. The screenshot's live-send lock is not a completed mainnet transaction.
+
+The repository also contains [`docs/Screenshot_20261210-085404.jpg`](docs/Screenshot_20261210-085404.jpg), an earlier dashboard capture. It is retained as an implementation asset but is not used for current feature claims above.
+
+## Architecture and technology stack
+
+| Area | Implementation |
+|---|---|
+| Language/runtime | TypeScript, strict mode, Node.js 20+ |
+| Data schemas | Zod |
+| Solana | `@solana/web3.js`, bs58 |
+| Quote/transactions | Jupiter Swap V2 Order and Build APIs |
+| Structural data | CoinGecko / GeckoTerminal on-chain REST endpoints |
+| Static UI | HTML, CSS, browser JavaScript |
+| Testing | Vitest |
+| Lint/typecheck | ESLint flat config and `tsc --noEmit` |
+| Scheduling/deployment | GitHub Actions, GitHub Pages, Actions Cache |
+| Notifications | Telegram Bot API through a shell alert script |
+
+Primary modules:
+
+- [`src/risk/`](src/risk/) — risk policy and verdict calculation
+- [`src/coingecko/`](src/coingecko/) — configured API client, caching, retry, and redaction
+- [`src/poller/`](src/poller/) and [`scripts/poll-once.ts`](scripts/poll-once.ts) — observation polling
+- [`src/evidence/`](src/evidence/) — evidence records and traces
+- [`src/incident-ledger.ts`](src/incident-ledger.ts) — persistent lifecycle and archive
+- [`src/explain/`](src/explain/) and [`scripts/explain.ts`](scripts/explain.ts) — constrained explainer
+- [`src/exec/`](src/exec/) — quote, build, simulation, guards, memo, and execution
+- [`src/replay/`](src/replay/) and [`scenarios/`](scenarios/) — synthetic replay
+- [`web/`](web/) — static dashboard
+- [`tests/`](tests/) — unit and DOM/export verification
+
+## Setup and configuration
+
+Prerequisites:
+
+- Node.js 20 or later
+- npm
+- Optional: CoinGecko credentials for live polling
+- Optional: Jupiter, RPC, and wallet-public-key values for simulations
+- Optional: Gemini credentials for evidence notes
 
 ```bash
+git clone https://github.com/abdulautomates-dev/ExitGuard.git
+cd ExitGuard
 npm ci
+npm run lint
+npm run typecheck
 npm test
-npm run replay -- slow-rug --execute
+```
+
+For a local static demo:
+
+```bash
 npm run export-web
 python3 -m http.server 4173 --directory web
 ```
 
-Open <http://localhost:4173>. The test suite currently passes **188 tests across 34 files**. The slow-rug replay uses synthetic data and mocked quote/simulation objects; it does not call an API, create a wallet, sign, or send a transaction. `export-web` reads local files and does not call CoinGecko.
+Open `http://localhost:4173`.
 
-### Full polling and explainer setup
+Useful commands from [`package.json`](package.json):
 
-Start from [`.env.example`](.env.example); it contains blank credential placeholders, not real keys. Set only the values required for the commands you intend to run:
-
-| Use | Environment variables |
+| Command | Behavior |
 |---|---|
-| CoinGecko polling | `COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, `COINGECKO_KEY_HEADER`, `COINGECKO_MAX_REQUESTS`, `COINGECKO_RUN_REQUEST_CAP`, `COINGECKO_CREDIT_CAP` |
-| Jupiter/Solana simulations | `JUPITER_API_KEY`, `SOLANA_RPC_URL` |
-| Optional local explainer | `LLM_ENABLED=true`, `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.5-flash-lite`, `LLM_API_KEY` |
-| Separately gated live execution | `EXECUTE_LIVE=true`, `AGENT_WALLET_PUBKEY`, `AGENT_WALLET_SECRET`, `MAX_TRADE_USD`, `MAX_IMPACT_PCT`, `MAX_SLIPPAGE_BPS`, `EXIT_COOLDOWN_HOURS`, `MAX_TRADES_PER_DAY`, plus Jupiter and RPC configuration |
+| `npm run poll:once` | One polling pass across the pinned and candidate universe |
+| `npm run replay -- slow-rug --execute` | Synthetic slow-rug replay with a mocked dry-run executor preview |
+| `npm run replay -- price-crash --execute` | Synthetic price-crash comparison |
+| `npm run replay -- healthy --json` | JSON output for the synthetic healthy timeline |
+| `npm run export-web` | Export static JSON and dashboard HTML |
+| `npm run explain` | Generate optional post-verdict notes after export |
+| `npm run simulate:watchlist` | Generate public-holder simulation previews |
+| `npm run simulate-live -- <mint>` | Explicit local live-simulation command; no signing or send |
+| `npm run quote-test -- <mint> <usd>` | Read-only Jupiter quote check |
+| `npm run probe` | Live REST endpoint probe |
+| `npm test`, `npm run lint`, `npm run typecheck` | Verification |
 
-Keep credentials in environment variables or the appropriate GitHub Actions secrets—never in this README or browser-exported data. Live execution remains disabled unless explicitly enabled and every required safety limit is present. For local narratives, run `npm run explain` after `npm run export-web`.
+See [`.env.example`](.env.example) for blank variable placeholders. Key-sensitive variables include:
 
-### Built from December 1, 2026 onward
+| Group | Variables |
+|---|---|
+| CoinGecko polling | `COINGECKO_BASE_URL`, `COINGECKO_API_KEY`, `COINGECKO_KEY_HEADER`, request and cap values |
+| Jupiter/Solana simulation | `JUPITER_API_KEY`, `SOLANA_RPC_URL` |
+| Live execution | `AGENT_WALLET_PUBKEY`, `AGENT_WALLET_SECRET`, `EXECUTE_LIVE`, trade limits, cooldown and stop file |
+| Optional explainer | `LLM_ENABLED`, `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` |
 
-The commit history records the hackathon work in this repository:
+No real key belongs in source, documentation, or exported browser data.
 
-- **Dec 5–6 — foundations:** CoinGecko client and endpoint probe ([`6ec0515`](https://github.com/abdulautomates-dev/ExitGuard/commit/6ec0515)), evidence-backed risk engine ([`f15eb02`](https://github.com/abdulautomates-dev/ExitGuard/commit/f15eb02)), polling and replay ([`ecef1dc`](https://github.com/abdulautomates-dev/ExitGuard/commit/ecef1dc)), and static dashboard export ([`b622d07`](https://github.com/abdulautomates-dev/ExitGuard/commit/b622d07)).
-- **Dec 8–11 — autonomous operation and safety:** unified poll/export/deploy workflow ([`8223f83`](https://github.com/abdulautomates-dev/ExitGuard/commit/8223f83)), Jupiter and RPC transaction simulation ([`783c8a1`](https://github.com/abdulautomates-dev/ExitGuard/commit/783c8a1)), public-holder watchlist simulations ([`23ce78c`](https://github.com/abdulautomates-dev/ExitGuard/commit/23ce78c)), and new-EXIT Telegram alerts ([`f0aae85`](https://github.com/abdulautomates-dev/ExitGuard/commit/f0aae85)).
-- **Dec 14 — Telegram evidence notes and live ledger reconciliation:** validated optional evidence summaries attached to Telegram `EXIT` alerts (`f2fd6c4`), full 17/17 watchlist coverage, and archived incident ledger export.
-- **Dec 12–13 — judge-facing inspection and grounded AI:** persistent incident history and replay ([`3711b08`](https://github.com/abdulautomates-dev/ExitGuard/commit/3711b08)), five dedicated hash-routed dashboard views ([`63d5dfe`](https://github.com/abdulautomates-dev/ExitGuard/commit/63d5dfe)), post-verdict evidence explainer ([`ed7e3f8`](https://github.com/abdulautomates-dev/ExitGuard/commit/ed7e3f8)), collapsed evidence-note UI ([`464fd10`](https://github.com/abdulautomates-dev/ExitGuard/commit/464fd10)), and static-export key audit hardening ([`427d287`](https://github.com/abdulautomates-dev/ExitGuard/commit/427d287)).
+## Scheduled monitoring and deployment
 
-## Disclaimer
+[`.github/workflows/poll.yml`](.github/workflows/poll.yml) runs hourly at minute 17 and supports manual dispatch. It:
 
-ExitGuard is a hackathon research prototype, not financial advice or a guarantee of safety or execution. Signals can be delayed, incomplete, or wrong. Synthetic replays and unsigned simulations are for inspection only; they are not live trades, and this README does not claim that a live transaction has been sent.
+1. restores the poll and explainer caches;
+2. polls the tracked universe;
+3. records partial or complete poll health;
+4. saves poll state;
+5. exports static demo data;
+6. optionally generates evidence narratives;
+7. sends Telegram alerts for newly detected `EXIT` verdicts;
+8. uploads `web/` as the Pages artifact.
 
-**On-chain data provided by GeckoTerminal. Powered by CoinGecko API.** See the [CoinGecko attribution guide](https://www.coingecko.com/en/api/documentation).
+[`.github/workflows/deploy-web.yml`](.github/workflows/deploy-web.yml) also supports push-triggered Pages deployment for dashboard/export changes.
+
+Required GitHub secrets are listed by name only:
+
+- `COINGECKO_API_KEY`
+- `COINGECKO_BASE_URL`
+- `COINGECKO_KEY_HEADER`
+- `JUPITER_API_KEY`
+- `SOLANA_RPC_URL`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_CHAT_ID`
+- `LLM_API_KEY`
+
+The workflow can use variables `LLM_ENABLED`, `LLM_PROVIDER`, and `LLM_MODEL`. It does not configure live trade secrets or `EXECUTE_LIVE=true`.
+
+## Testing
+
+Run the complete verification suite:
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+```
+
+The repository currently passes **196 tests across 35 test files**. Coverage spans CoinGecko normalization, risk thresholds and cohort turnover, evidence, polling and cache behavior, persistent incidents, replay, Jupiter/Solana simulation, execution guards, static export, Telegram formatting, and dashboard DOM behavior.
+
+The key static-export sensitivity audit in [`tests/web-export.test.ts`](tests/web-export.test.ts) rejects forbidden property-name patterns such as key, secret, wallet, raw, and report in exported summary objects.
+
+## Limitations and safety boundaries
+
+- Live historical coverage depends on API plan access, response fields, snapshot age, and requested polling budgets.
+- Holder history, top-holder cohort completeness, and pinned-pool history can be unavailable or partial.
+- A top-pool scan can stop at its page limit before a global highest-reserve pool is established.
+- Null `reserve_in_usd` entries are unusable and are not silently presented as liquidity observations.
+- Static Pages data may be stale or partial; the status bar and poll-health fields must be read with the snapshot timestamp.
+- Static exports contain evidence needed for inspection but not raw API response bodies.
+- The dashboard's public-holder simulations are separate from a user's actual wallet or position.
+- Jupiter and RPC provider behavior, route availability, and transaction confirmation remain subject to external service limits and network conditions.
+- Live sending is not production-verified in this repository and remains dry-run/locked unless every explicit guard is configured.
+- Synthetic replay proves engine behavior on constructed timelines only.
+- The optional explainer does not change risk verdicts, thresholds, alerts, or transaction gates.
+- The Telegram alert script preserves deterministic `EXIT` delivery if optional narrative data is missing or invalid; attaching the narrative requires a passing validated entry.
+
+ExitGuard is a research prototype for inspecting structural risk. It does not provide financial advice or guarantee an exit, route quality, trade landing, or loss avoidance.
+
+## Hackathon implementation timeline
+
+Work from **December 1, 2026 onward** built the documented submission in this repository. Commit-grounded milestones include:
+
+- **Dec 5:** CoinGecko client and live endpoint probe ([`6ec0515`](https://github.com/abdulautomates-dev/ExitGuard/commit/6ec0515)).
+- **Dec 5–6:** data/evidence, deterministic risk engine, poller, replay, static export, and candidate discovery ([`f15eb02`](https://github.com/abdulautomates-dev/ExitGuard/commit/f15eb02), [`ecef1dc`](https://github.com/abdulautomates-dev/ExitGuard/commit/ecef1dc), [`f75860d`](https://github.com/abdulautomates-dev/ExitGuard/commit/f75860d), [`b622d07`](https://github.com/abdulautomates-dev/ExitGuard/commit/b622d07)).
+- **Dec 6:** guarded dry-run executor, Jupiter quote/build and RPC simulation, and public-holder previews ([`783c8a1`](https://github.com/abdulautomates-dev/ExitGuard/commit/783c8a1), [`23ce78c`](https://github.com/abdulautomates-dev/ExitGuard/commit/23ce78c)).
+- **Dec 8–11:** dashboard redesign, cohort-turnover rules, hourly poll/export/deploy integration, and new-EXIT Telegram alerts ([`7836a7a`](https://github.com/abdulautomates-dev/ExitGuard/commit/7836a7a), [`8223f83`](https://github.com/abdulautomates-dev/ExitGuard/commit/8223f83), [`f0aae85`](https://github.com/abdulautomates-dev/ExitGuard/commit/f0aae85)).
+- **Dec 12–13:** persistent Incident Ledger, replay UI, five-view SPA, optional explainer, and dashboard narrative note ([`3711b08`](https://github.com/abdulautomates-dev/ExitGuard/commit/3711b08), [`63d5dfe`](https://github.com/abdulautomates-dev/ExitGuard/commit/63d5dfe), [`ed7e3f8`](https://github.com/abdulautomates-dev/ExitGuard/commit/ed7e3f8), [`464fd10`](https://github.com/abdulautomates-dev/ExitGuard/commit/464fd10)).
+- **Dec 14:** Telegram validated narrative attachment and poll/ledger/portfolio reconciliation ([`f2fd6c4`](https://github.com/abdulautomates-dev/ExitGuard/commit/f2fd6c4), [`cf84842`](https://github.com/abdulautomates-dev/ExitGuard/commit/cf84842)).
+
+Earlier commits remain in repository history, but the timeline above identifies work recorded from December 1, 2026 through the current submission.
+
+## Credits and data sources
+
+ExitGuard uses:
+
+- [CoinGecko API documentation](https://docs.coingecko.com/)
+- [GeckoTerminal / CoinGecko on-chain documentation](https://www.geckoterminal.com/)
+- [Jupiter Swap V2 documentation](https://dev.jup.ag/docs/swap/build)
+- [Solana Web3.js](https://solana.com/docs/clients/javascript) and [Solana RPC documentation](https://solana.com/docs)
+- [Solana Memo program](https://spl.solana.com/memo)
+
+**On-chain data provided by GeckoTerminal. Powered by CoinGecko API.**
