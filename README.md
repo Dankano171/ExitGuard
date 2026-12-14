@@ -4,7 +4,7 @@
 
 ExitGuard detects deterioration in Solana token positions, traces every deterministic verdict to on-chain observations, and keeps live execution locked behind an explicit safety gate.
 
-[Live Dashboard](https://dankano171.github.io/ExitGuard/) · [Repository](https://github.com/abdulautomates-dev/ExitGuard) · [Demo Video](https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht) · [Telegram Alerts](https://t.me/exitguard_alerts)
+[Live Dashboard](https://dankano171.github.io/ExitGuard/) · [Repository](https://github.com/Dankano171/ExitGuard) · [Demo Video](https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht) · [Telegram Alerts](https://t.me/exitguard_alerts)
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
 ![Node](https://img.shields.io/badge/Node.js-20+-339933)
@@ -274,7 +274,7 @@ Prerequisites:
 - Optional: Gemini credentials for evidence notes
 
 ```bash
-git clone https://github.com/abdulautomates-dev/ExitGuard.git
+git clone https://github.com/Dankano171/ExitGuard.git
 cd ExitGuard
 npm ci
 npm run lint
@@ -381,12 +381,12 @@ ExitGuard is a research prototype for inspecting structural risk. It does not pr
 
 Work from **December 1, 2026 onward** built the documented submission in this repository. Commit-grounded milestones include:
 
-- **Dec 5:** CoinGecko client and live endpoint probe ([`6ec0515`](https://github.com/abdulautomates-dev/ExitGuard/commit/6ec0515)).
-- **Dec 5–6:** data/evidence, deterministic risk engine, poller, replay, static export, and candidate discovery ([`f15eb02`](https://github.com/abdulautomates-dev/ExitGuard/commit/f15eb02), [`ecef1dc`](https://github.com/abdulautomates-dev/ExitGuard/commit/ecef1dc), [`f75860d`](https://github.com/abdulautomates-dev/ExitGuard/commit/f75860d), [`b622d07`](https://github.com/abdulautomates-dev/ExitGuard/commit/b622d07)).
-- **Dec 6:** guarded dry-run executor, Jupiter quote/build and RPC simulation, and public-holder previews ([`783c8a1`](https://github.com/abdulautomates-dev/ExitGuard/commit/783c8a1), [`23ce78c`](https://github.com/abdulautomates-dev/ExitGuard/commit/23ce78c)).
-- **Dec 8–11:** dashboard redesign, cohort-turnover rules, hourly poll/export/deploy integration, and new-EXIT Telegram alerts ([`7836a7a`](https://github.com/abdulautomates-dev/ExitGuard/commit/7836a7a), [`8223f83`](https://github.com/abdulautomates-dev/ExitGuard/commit/8223f83), [`f0aae85`](https://github.com/abdulautomates-dev/ExitGuard/commit/f0aae85)).
-- **Dec 12–13:** persistent Incident Ledger, replay UI, five-view SPA, optional explainer, and dashboard narrative note ([`3711b08`](https://github.com/abdulautomates-dev/ExitGuard/commit/3711b08), [`63d5dfe`](https://github.com/abdulautomates-dev/ExitGuard/commit/63d5dfe), [`ed7e3f8`](https://github.com/abdulautomates-dev/ExitGuard/commit/ed7e3f8), [`464fd10`](https://github.com/abdulautomates-dev/ExitGuard/commit/464fd10)).
-- **Dec 14:** Telegram validated narrative attachment and poll/ledger/portfolio reconciliation ([`f2fd6c4`](https://github.com/abdulautomates-dev/ExitGuard/commit/f2fd6c4), [`cf84842`](https://github.com/abdulautomates-dev/ExitGuard/commit/cf84842)).
+- **Dec 5:** CoinGecko client and live endpoint probe ([`6ec0515`](https://github.com/Dankano171/ExitGuard/commit/6ec0515)).
+- **Dec 5–6:** data/evidence, deterministic risk engine, poller, replay, static export, and candidate discovery ([`f15eb02`](https://github.com/Dankano171/ExitGuard/commit/f15eb02), [`ecef1dc`](https://github.com/Dankano171/ExitGuard/commit/ecef1dc), [`f75860d`](https://github.com/Dankano171/ExitGuard/commit/f75860d), [`b622d07`](https://github.com/Dankano171/ExitGuard/commit/b622d07)).
+- **Dec 6:** guarded dry-run executor, Jupiter quote/build and RPC simulation, and public-holder previews ([`783c8a1`](https://github.com/Dankano171/ExitGuard/commit/783c8a1), [`23ce78c`](https://github.com/Dankano171/ExitGuard/commit/23ce78c)).
+- **Dec 8–11:** dashboard redesign, cohort-turnover rules, hourly poll/export/deploy integration, and new-EXIT Telegram alerts ([`7836a7a`](https://github.com/Dankano171/ExitGuard/commit/7836a7a), [`8223f83`](https://github.com/Dankano171/ExitGuard/commit/8223f83), [`f0aae85`](https://github.com/Dankano171/ExitGuard/commit/f0aae85)).
+- **Dec 12–13:** persistent Incident Ledger, replay UI, five-view SPA, optional explainer, and dashboard narrative note ([`3711b08`](https://github.com/Dankano171/ExitGuard/commit/3711b08), [`63d5dfe`](https://github.com/Dankano171/ExitGuard/commit/63d5dfe), [`ed7e3f8`](https://github.com/Dankano171/ExitGuard/commit/ed7e3f8), [`464fd10`](https://github.com/Dankano171/ExitGuard/commit/464fd10)).
+- **Dec 14:** Telegram validated narrative attachment and poll/ledger/portfolio reconciliation ([`f2fd6c4`](https://github.com/Dankano171/ExitGuard/commit/f2fd6c4), [`cf84842`](https://github.com/Dankano171/ExitGuard/commit/cf84842)).
 
 Earlier commits remain in repository history, but the timeline above identifies work recorded from December 1, 2026 through the current submission.
 
