@@ -4,7 +4,7 @@
 
 ExitGuard detects deterioration in Solana token positions, traces every deterministic verdict to on-chain observations, and keeps live execution locked behind an explicit safety gate.
 
-[Live Dashboard](https://dankano171.github.io/ExitGuard/) · [Repository](https://github.com/Dankano171/ExitGuard) · [Demo Video](https://youtu.be/emSTfhYCul4?si=ON-c-h1aYsadmRht) · [Telegram Alerts](https://t.me/exitguard_alerts)
+[Live Dashboard](https://dankano171.github.io/ExitGuard/) · [Repository](https://github.com/Dankano171/ExitGuard) · [Demo Video](https://youtu.be/LrT-mpwj7Os?si=3Y-p3kKRaJUWJKkj) · [Telegram Alerts](https://t.me/exitguard_alerts)
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
 ![Node](https://img.shields.io/badge/Node.js-20+-339933)
